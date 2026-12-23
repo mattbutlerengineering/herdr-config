@@ -3,7 +3,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/Users/mbutler/.local/bin:$PATH"
 
 HERDR_BIN="${HERDR_BIN_PATH:-herdr}"
 
-/Users/mbutler/.config/herdr/scripts/sync-workspace-meta.sh || true
+python3 -B "$HOME/.config/herdr/scripts/ops_collect.py" inventory || true
 
 wt_path=""
 if [[ -n "${HERDR_PLUGIN_EVENT_JSON:-}" ]]; then

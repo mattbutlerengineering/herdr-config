@@ -1,0 +1,252 @@
+"""Keyboard-driven Ops popup. No network requests on the render path."""
+import curses
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+
+from ops_collect import STATE, WAITING, request, summary
+from ops_data import (CONFIG, HERDR, OWNER, ROOT, TTL, badge, inspect_tree,
+                      priority, read, run)
+
+VIEWS = ['Overview', 'Agents', 'Issues', 'PRs', 'CI', 'Worktrees', 'Inactive']
+GROUPS = ['Needs attention', 'Review / decision', 'Approved · passing',
+          'Implementation / verification', 'Ready issues', 'Recently completed']
+ACTION = CONFIG / 'plugins/mbe-ops/action-preview-link.sh'
+
+
+@dataclass
+class Row:
+    group: int
+    label: str
+    repo: str = ''
+    path: str = ''
+    pane: str = ''
+    prs: tuple = ()
+    issues: tuple = ()
+
+    def identity(self):
+        if self.path or not self.repo:
+            return ('local', self.path, self.pane)
+        return (self.repo, 'pr', self.prs[0]) if self.prs else (self.repo, 'issue', self.issues[0])
+
+    def url(self, issue=False, index=0):
+        if self.issues and (issue or not self.prs):
+            suffix = f'issues/{self.issues[index % len(self.issues)]}'
+        elif self.prs and not issue:
+            suffix = f'pull/{self.prs[index % len(self.prs)]}'
+        else:
+            return ''
+        return f'https://github.com/{OWNER}/{self.repo}/{suffix}'
+
+
+def refs(numbers):
+    return ' '.join(f'#{n}' for n in numbers)
+
+
+def rows(data, view, query):
+    result = []
+    agents = {}
+    owners = {}
+    for pane in data.get('panes', []):
+        if pane['kind']:
+            agents.setdefault(pane['path'], pane['pane'])
+    for path, tree in data.get('trees', {}).items():
+        if path in agents:
+            for key in ('prs', 'issues'):
+                for number in tree[key]:
+                    owners.setdefault((tree['repo'], key, number), agents[path])
+    if view in (0, 1, 5, 6):
+        entries = [(p['path'], p) for p in data.get('panes', []) if p['kind']] if view in (0, 1) else []
+        if view != 1:
+            entries.extend((path, {}) for path, t in data.get('trees', {}).items()
+                           if (view == 0 and t['active'] and path not in agents)
+                           or (view == 5 and t['active']) or (view == 6 and not t['active']))
+        for path, pane in entries:
+            tree = data['trees'].get(path, {})
+            repo = tree.get('repo', '')
+            state = pane.get('state', '')
+            group = 0 if state in WAITING else (5 if state == 'done' else 3)
+            name = pane.get('name') or Path(path).name
+            branch = tree.get('branch') or ('detached ' + tree['sha'][:8] if tree else '')
+            kind = pane.get('kind', '')
+            label = ' '.join(filter(None, (state, name, kind if kind != name else '', branch)))
+            if tree.get('dirty') is not None:
+                label += f" · {tree['dirty']} dirty" if tree['dirty'] else ' · clean'
+            prs, issues = tree.get('prs', []), tree.get('issues', [])
+            if prs or issues:
+                label += ' · ' + ' → '.join(filter(None, (refs(issues), refs(prs))))
+            result.append(Row(group, label.strip(), repo, path, pane.get('pane') or agents.get(path, ''), prs, issues))
+    for repo, batch in data.get('repos', {}).items():
+        short = 'mbe' if repo == OWNER else repo
+        if view in (0, 3, 4):
+            for pr in batch['prs']:
+                n = pr['number']
+                label = f"{short} #{n}  {badge(pr)}  {pr['title']}  {pr['headRefName']} {refs(pr['links'])}"
+                if view == 4:
+                    label = f"{pr['ci']}  " + label
+                result.append(Row(priority(pr), label, repo, pane=owners.get((repo, 'prs', n), ''),
+                                  prs=(n,), issues=pr['links']))
+        if view in (0, 2):
+            for item in batch['issues']:
+                if view == 0 and not item['ready']:
+                    continue
+                n = item['number']
+                label = f"{short} #{n}  " + ('ready  ' if item['ready'] else '') + item['title']
+                result.append(Row(4, label, repo, pane=owners.get((repo, 'issues', n), ''), issues=(n,)))
+        if view == 0:
+            for pr in batch['recent']:
+                result.append(Row(5, f"{short} #{pr['number']} merged  {pr['title']}", repo, prs=(pr['number'],)))
+    if query:
+        result = [r for r in result if query.casefold() in (r.label + ' ' + r.path + ' ' + r.repo).casefold()]
+    return sorted(result, key=lambda r: r.group)
+
+
+def navigate(row, key, index=0):
+    if key in ('j', '\n') and row.pane:
+        run(HERDR, 'agent', 'focus', row.pane)
+        return True
+    url = row.url(key == 'i', index)
+    if key != 'j' and url:
+        snap = json.loads(run(HERDR, 'api', 'snapshot'))['result']['snapshot']
+        env = dict(os.environ, HERDR_PANE_ID=snap.get('focused_pane_id') or os.getenv('HERDR_PANE_ID', ''))
+        subprocess.run(['bash', ACTION, url], env=env, capture_output=True, timeout=8, check=True)
+        return True
+    return False
+
+
+def preserve_selection(old, new, pos):
+    pos = max(0, min(pos, len(old) - 1))
+    if old:
+        key = old[pos].identity()
+        for index, row in enumerate(new):
+            if row.identity() == key:
+                return index
+    return max(0, min(pos, len(new) - 1))
+
+
+def dashboard(win):
+    request()
+    curses.curs_set(0)
+    win.timeout(500)
+    colors = [0] * 6
+    if curses.has_colors():
+        curses.use_default_colors()
+        palette = [167, 178, 107, 73, 176, 252] if curses.COLORS >= 256 else [1, 3, 2, 6, 5, 7]
+        for i, color in enumerate(palette):
+            curses.init_pair(i + 1, color, -1)
+            colors[i] = curses.color_pair(i + 1)
+    view = pos = target = 0
+    query = message = ''
+    editing = False
+    data, items, stamp = {}, [], None
+    while True:
+        try:
+            current = (STATE.stat().st_mtime_ns, view, query)
+        except FileNotFoundError:
+            current = (0, view, query)
+        if stamp != current:
+            previous = items if stamp and stamp[1:] == current[1:] else []
+            if not stamp or stamp[0] != current[0]:
+                data = read(STATE, {})
+            items = rows(data, view, query)
+            pos = preserve_selection(previous, items, pos)
+            stamp = current
+        pos = max(0, min(pos, len(items) - 1))
+        height, width = win.getmaxyx()
+        capacity = max(1, height - 7)
+        top = min(max(0, pos - capacity // 2), max(0, len(items) - capacity))
+        win.erase()
+
+        def line(y, text, attr=0):
+            if 0 <= y < height:
+                try:
+                    win.addnstr(y, 0, ''.join(c if c.isprintable() else ' ' for c in text),
+                                max(0, width - 1), attr)
+                except curses.error:
+                    pass
+
+        line(0, 'MBE OPS   ' + summary(data), colors[1] | curses.A_BOLD)
+        line(1, '  '.join(f'{i+1} ' + (f'[{v}]' if i == view else v) for i, v in enumerate(VIEWS)), colors[3])
+        freshness = []
+        for repo, batch in data.get('repos', {}).items():
+            age = int(time.time() - batch['at'])
+            freshness.append(('mbe' if repo == OWNER else repo) + f' {age}s' + (' stale' if age >= TTL else ''))
+        if data.get('fetching'):
+            freshness.append('refreshing…')
+        if data.get('errors'):
+            freshness.insert(0, 'Failed · ' + ', '.join(data['errors']))
+        line(2, '   '.join(freshness) or 'Waiting for collector…', colors[0] if data.get('errors') else 0)
+        for index, row in enumerate(items[top:top + capacity], top):
+            prefix = (GROUPS[row.group] + '  ') if view == 0 and (index == top or items[index-1].group != row.group) else ''
+            line(3 + index - top, ('› ' if pos == index else '  ') + prefix + row.label,
+                 colors[row.group] | (curses.A_REVERSE if pos == index else 0))
+        selected = items[pos] if items else None
+        detail = 'No matches'
+        if selected:
+            detail = selected.path or selected.url() or selected.pane
+            if len(selected.prs) > 1 or len(selected.issues) > 1:
+                links = [f'{key} #{nums[target % len(nums)]}' for key, nums in
+                         [('g', selected.prs), ('i', selected.issues)] if nums]
+                detail = '[] cycle  ' + '  '.join(links) + '  ' + detail
+        line(height - 4, message or detail, colors[3])
+        line(height - 3, f'{pos+1 if items else 0}/{len(items)}   /{query}' + ('▏' if editing else ''), curses.A_BOLD)
+        line(height - 2, '↑↓ PgUp/PgDn  / search  Enter jump/open  j agent  g GitHub  i issue  d inspect')
+        line(height - 1, 'Tab view  r refresh  m sync  a ACMM trend  q close', colors[1])
+        try:
+            key = win.get_wch()
+        except curses.error:
+            continue
+        message = ''
+        if not editing and key in ('[', ']'):
+            target += 1 if key == ']' else -1
+            continue
+        if key not in ('i', 'g', 'j', '\n'):
+            target = 0
+        if editing:
+            if key in ('\n', '\x1b'):
+                editing = False
+                if key == '\x1b':
+                    query = ''
+            elif key in (curses.KEY_BACKSPACE, '\x7f', '\b'):
+                query = query[:-1]
+            elif isinstance(key, str) and key.isprintable():
+                query += key
+            pos = 0
+        elif key in ('q', 'Q', '\x1b'):
+            return
+        elif key == '/':
+            editing, query = True, ''
+        elif key in (curses.KEY_DOWN, curses.KEY_UP, curses.KEY_NPAGE, curses.KEY_PPAGE):
+            pos += {curses.KEY_DOWN: 1, curses.KEY_UP: -1, curses.KEY_NPAGE: capacity,
+                    curses.KEY_PPAGE: -capacity}[key]
+        elif key == '\t' or isinstance(key, str) and key in '1234567':
+            view = (view + 1) % len(VIEWS) if key == '\t' else int(key) - 1
+            pos = 0
+            if view in (5, 6):
+                request('inventory')
+        elif key in ('r', 'R', 'm', 'M'):
+            request('refresh')
+            message = 'Refresh requested'
+        elif key in ('a', 'A'):
+            curses.endwin()
+            subprocess.call(['node', 'plugins/acmm/scripts/audit.js', '--trend'], cwd=ROOT / OWNER)
+            input('Press Enter to return')
+            win.refresh()
+        elif key == 'd' and selected and selected.path:
+            tree = data['trees'][selected.path].copy()
+            inspect_tree(selected.path, tree)
+            message = (tree['branch'] or tree['sha'][:12]) + (' · unavailable' if tree['dirty'] is None else f" · {tree['dirty']} dirty")
+        elif selected and key in ('j', 'g', 'i', '\n'):
+            try:
+                if navigate(selected, key, target):
+                    return
+                message = 'No matching target'
+            except (OSError, subprocess.SubprocessError, KeyError, ValueError):
+                message = 'Target unavailable · refresh and try again'
+
+
+if __name__ == '__main__':
+    curses.wrapper(dashboard)
