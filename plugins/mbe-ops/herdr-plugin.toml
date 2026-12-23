@@ -1,0 +1,95 @@
+id = "mbe.ops"
+name = "MBE Ops"
+version = "0.1.0"
+min_herdr_version = "0.8.0"
+description = "Workspace metadata, live status, skills pipeline, and MBE workflow actions"
+platforms = ["macos", "linux"]
+
+[[startup]]
+command = ["bash", "on-startup.sh"]
+
+[[events]]
+on = "worktree.created"
+command = ["bash", "on-worktree-created.sh"]
+
+[[actions]]
+id = "sync-metadata"
+title = "Sync MBE/Skills/Status sidebar metadata"
+contexts = ["workspace"]
+command = ["bash", "/Users/mbutler/.config/herdr/scripts/sync-workspace-meta.sh"]
+
+[[actions]]
+id = "bootstrap-worktree"
+title = "Bootstrap MBE worktree (pnpm bootstrap:worktree)"
+contexts = ["workspace"]
+command = ["bash", "action-bootstrap.sh"]
+
+[[actions]]
+id = "open-core-repos"
+title = "Open core repos (mbe, skills, status)"
+contexts = ["workspace"]
+command = ["bash", "action-open-repos.sh"]
+
+[[actions]]
+id = "open-status-page"
+title = "Open live status page"
+contexts = ["workspace"]
+command = ["bash", "action-open-url.sh", "https://mattbutlerengineering.github.io/status/"]
+
+[[actions]]
+id = "open-assembly-line"
+title = "Open skills assembly line"
+contexts = ["workspace"]
+command = ["bash", "action-open-url.sh", "https://mattbutlerengineering.github.io/skills/"]
+
+[[actions]]
+id = "preview-github-link"
+title = "Preview GitHub issue/PR"
+contexts = ["workspace"]
+command = ["bash", "action-preview-link.sh"]
+
+[[panes]]
+id = "status"
+title = "Live Status"
+placement = "popup"
+width = "82%"
+height = "78%"
+command = ["bash", "/Users/mbutler/.config/herdr/scripts/popup-status.sh"]
+
+[[panes]]
+id = "pipeline"
+title = "Skills Pipeline"
+placement = "popup"
+width = "86%"
+height = "82%"
+command = ["bash", "/Users/mbutler/.config/herdr/scripts/popup-pipeline.sh"]
+
+[[panes]]
+id = "ops"
+title = "MBE Ops"
+placement = "popup"
+width = "86%"
+height = "82%"
+command = ["bash", "/Users/mbutler/.config/herdr/scripts/popup-mbe-ops.sh"]
+
+[[panes]]
+id = "precheck"
+title = "CI Precheck"
+placement = "popup"
+width = "88%"
+height = "84%"
+command = ["bash", "/Users/mbutler/.config/herdr/scripts/popup-precheck.sh"]
+
+[[panes]]
+id = "link-preview"
+title = "GitHub Preview"
+placement = "popup"
+width = "84%"
+height = "80%"
+command = ["bash", "/Users/mbutler/.config/herdr/scripts/link-github-preview.sh"]
+
+[[link_handlers]]
+id = "mbe-github-item"
+title = "Preview MBE/Skills/Status issue or PR"
+pattern = "^https://github\\.com/mattbutlerengineering/(mattbutlerengineering|skills|status)/(issues|pull)/[0-9]+"
+action = "preview-github-link"

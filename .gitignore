@@ -1,0 +1,14 @@
+# Herdr runtime & ephemeral state
+cache/
+*.log
+*.log.*
+*.sock
+session.json
+release-notes.json
+.plugins.lock
+plugins.json
+plugins/config/
+plugins/state/
+plugins/installed/
+config.toml.bak
+.DS_Store

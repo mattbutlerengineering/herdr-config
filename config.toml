@@ -1,0 +1,166 @@
+# Herdr 0.8.2 configuration — aligned with mattbutlerengineering, skills, and status
+# Theme tokens derived from packages/rialto/src/tokens/colors.dark.json (Rialto Dark)
+
+onboarding = false
+
+[theme]
+name = "vesper"
+auto_switch = false
+
+[theme.custom]
+sidebar_bg = "#141312"
+panel_bg = "#1e1c1a"
+active_row_bg = "#2a2725"
+selection_bg = "#3b2f4a"
+surface_dim = "#141312"
+surface0 = "#2a2725"
+surface1 = "#3a3633"
+overlay0 = "#6b6660"
+overlay1 = "#918d87"
+text = "#edeae5"
+subtext0 = "#a8a49d"
+accent = "#d4a23a"
+peach = "#e0b04a"
+mauve = "#d58ac4"
+teal = "#5cc4b4"
+green = "#9aaa4c"
+yellow = "#d4a030"
+red = "#e2695a"
+blue = "#6aa8ff"
+
+[terminal]
+shell_mode = "auto"
+new_cwd = "follow"
+
+[worktrees]
+directory = "~/.herdr/worktrees"
+
+[session]
+resume_agents_on_restore = true
+
+[ui]
+sidebar_width = 30
+sidebar_min_width = 22
+sidebar_max_width = 42
+sidebar_collapsed_mode = "compact"
+accent = "#d4a23a"
+agent_panel_sort = "priority"
+status_indicators = "symbols"
+show_agent_labels_on_pane_borders = true
+pane_borders = true
+pane_outer_borders = true
+pane_gaps = true
+pane_scrollbars = true
+confirm_close = true
+prompt_new_tab_name = false
+prompt_new_workspace_name = false
+hide_tab_bar_when_single_tab = false
+tab_bar_position = "top"
+window_title = "mbe · {workspace} · {tab}"
+tab_bar_right_separator = " · "
+tab_bar_right = [
+  { type = "zoom" },
+  { type = "command", command = "/Users/mbutler/.config/herdr/scripts/status-bar-uptime.sh", interval_seconds = 60, timeout_seconds = 6 },
+  { type = "command", command = "/Users/mbutler/.config/herdr/scripts/status-bar-repo.sh", interval_seconds = 30, timeout_seconds = 5 },
+  { type = "datetime", format = "%H:%M" },
+]
+
+[ui.sidebar.spaces]
+row_gap = 0
+rows = [
+  ["state_icon", { token = "workspace", bold = true }],
+  [{ token = "branch", fg = "#a8a49d" }, "git_status"],
+  [{ token = "$stage", fg = "#d4a23a", dim = false }, { token = "$meta", fg = "#5cc4b4", dim = true }],
+]
+
+[ui.sidebar.agents]
+row_gap = 0
+rows = [
+  ["state_icon", { token = "workspace", bold = true }, { token = "tab", dim = true }],
+  [{ token = "agent", fg = "#d4a23a" }, "state_text", { token = "pane", fg = "#a8a49d" }],
+]
+
+[ui.sidebar.agents.rows_by_agent]
+claude = [
+  ["state_icon", { token = "workspace", bold = true }, { token = "tab", dim = true }],
+  ["terminal_title_stripped"],
+  [{ token = "agent", fg = "#d4a23a" }, "state_text"],
+]
+agy = [
+  ["state_icon", { token = "workspace", bold = true }, { token = "pane", fg = "#5cc4b4" }],
+  [{ token = "agent", fg = "#d4a23a" }, "state_text"],
+]
+codex = [
+  ["state_icon", { token = "workspace", bold = true }, { token = "tab", dim = true }],
+  [{ token = "agent", fg = "#d58ac4" }, "state_text"],
+]
+
+[ui.toast]
+delivery = "herdr"
+delay_seconds = 1
+
+[ui.toast.herdr]
+position = "bottom-right"
+
+[ui.toast.clipboard]
+enabled = true
+position = "bottom-center"
+
+[ui.sound]
+enabled = true
+
+[keys]
+prefix = "ctrl+b"
+switch_workspace = "prefix+shift+1..9"
+focus_agent = "prefix+alt+1..9"
+next_agent = "prefix+a"
+previous_agent = "prefix+shift+a"
+open_worktree = "prefix+shift+o"
+remove_worktree = "prefix+shift+k"
+last_pane = "prefix+backtick"
+
+[[keys.command]]
+key = "prefix+alt+s"
+type = "popup"
+command = "/Users/mbutler/.config/herdr/scripts/popup-status.sh"
+description = "Live status (mattbutlerengineering/status)"
+width = "82%"
+height = "78%"
+
+[[keys.command]]
+key = "prefix+alt+p"
+type = "popup"
+command = "/Users/mbutler/.config/herdr/scripts/popup-pipeline.sh"
+description = "Skills pipeline board (idea-to-prod)"
+width = "86%"
+height = "82%"
+
+[[keys.command]]
+key = "prefix+alt+q"
+type = "popup"
+command = "/Users/mbutler/.config/herdr/scripts/popup-mbe-ops.sh"
+description = "MBE ops (lanes, PRs, ready queue)"
+width = "86%"
+height = "82%"
+
+[[keys.command]]
+key = "prefix+alt+c"
+type = "popup"
+command = "/Users/mbutler/.config/herdr/scripts/popup-precheck.sh"
+description = "Run repo CI precheck"
+width = "88%"
+height = "84%"
+
+[[keys.command]]
+key = "prefix+alt+t"
+type = "popup"
+command = "exec \"${SHELL:-/bin/zsh}\""
+description = "Scratch terminal"
+width = "80%"
+height = "78%"
+
+[[keys.command]]
+key = "prefix+alt+m"
+type = "plugin_action"
+command = "mbe.ops.sync-metadata"
+description = "Sync sidebar metadata"
