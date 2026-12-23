@@ -1,6 +1,6 @@
 id = "mbe.ops"
 name = "MBE Ops"
-version = "0.1.0"
+version = "0.2.0"
 min_herdr_version = "0.8.0"
 description = "Workspace metadata, live status, skills pipeline, and MBE workflow actions"
 platforms = ["macos", "linux"]
@@ -45,7 +45,7 @@ command = ["bash", "action-open-url.sh", "https://mattbutlerengineering.github.i
 [[actions]]
 id = "preview-github-link"
 title = "Preview GitHub issue/PR"
-contexts = ["workspace"]
+contexts = ["pane", "workspace"]
 command = ["bash", "action-preview-link.sh"]
 
 [[panes]]
@@ -88,8 +88,14 @@ width = "84%"
 height = "80%"
 command = ["bash", "/Users/mbutler/.config/herdr/scripts/link-github-preview.sh"]
 
+[[panes]]
+id = "viewer"
+title = "GitHub"
+placement = "split"
+command = ["bash", "viewer.sh"]
+
 [[link_handlers]]
 id = "mbe-github-item"
 title = "Preview MBE/Skills/Status issue or PR"
-pattern = "^https://github\\.com/mattbutlerengineering/(mattbutlerengineering|skills|status)/(issues|pull)/[0-9]+"
+pattern = "^https://github\\.com/mattbutlerengineering/(mattbutlerengineering|skills|status)/(issues|pull)/[0-9]+([/?#].*)?$"
 action = "preview-github-link"

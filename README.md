@@ -26,10 +26,22 @@ Runtime state (`cache/`, `*.log`, `*.sock`, `session.json`, `release-notes.json`
 | `prefix+shift+o` / `prefix+shift+k` | Open / remove worktree |
 | `prefix+backtick` | Last pane |
 
+## GitHub viewer
+
+Ctrl-click a monitored issue or PR link to open a right split. ghzinga
+reuses the viewer per session and source pane. If the adapter is unavailable,
+the existing `gh` preview opens instead. Only `mbe.ops` should register this
+handler. Actions inside ghzinga remain under user control.
+
 ## Restore on a New Machine
 
-Clone to `~/.config/herdr`, then link the plugin and reload:
+Clone to `~/.config/herdr`, install the tested viewer version with Cargo,
+then link the plugin and reload. No separate ghzinga plugin is needed.
 
 ```bash
+cargo install ghzinga --locked --version 0.5.1
+herdr config check
 herdr plugin link ~/.config/herdr/plugins/mbe-ops --enabled && herdr server reload-config
 ```
+
+Run the offline tests from this checkout with `python3 -B -m unittest discover -s tests`.
