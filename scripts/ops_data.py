@@ -1,0 +1,210 @@
+"""Read-only GitHub batches and checkout/agent correlations."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+OWNER = 'mattbutlerengineering'
+REPOS = (OWNER, 'skills', 'status')
+HOME = Path.home()
+ROOT = HOME / 'github'
+CONFIG = HOME / '.config/herdr'
+HERDR = os.getenv('HERDR_BIN_PATH') or 'herdr'
+TTL = 270
+
+
+def run(*args, timeout=5):
+    return subprocess.run(args, capture_output=True, text=True, check=True,
+                          timeout=timeout, stdin=subprocess.DEVNULL).stdout.strip()
+
+
+def read(path, default):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
+# Paginate the two queues independently. Never publish a partial batch.
+PAGE = 'pageInfo { hasNextPage endCursor }'
+ORDER = 'orderBy:{field:UPDATED_AT,direction:DESC}'
+PULLS = '''pullRequests(first:50,states:OPEN,after:$p,ORDER) {
+ PAGE nodes { number title headRefName headRefOid headRepository { nameWithOwner }
+ reviewDecision isDraft mergeable
+ closingIssuesReferences(first:30) { nodes { number repository { nameWithOwner } } }
+ commits(last:1) { nodes { commit { statusCheckRollup { state } } } } }
+}'''
+ISSUES = '''issues(first:100,states:OPEN,after:$i,ORDER) {
+ PAGE nodes { number title labels(first:50) { nodes { name } } }
+}'''
+RECENT = '''recent:pullRequests(first:10,states:MERGED,ORDER) {
+ nodes { number title mergedAt } }'''
+
+
+def github(repo):
+    cursors = {'p': None, 'i': None}
+    data = {'prs': [], 'issues': []}
+    while cursors:
+        fields = []
+        params = []
+        for key, cursor in cursors.items():
+            fields.append(PULLS if key == 'p' else ISSUES)
+            if cursor:
+                params.extend(['-f', f'{key}={cursor}'])
+        if 'recent' not in data:
+            fields.append(RECENT)
+        variables = ','.join(f'${key}:String' for key in cursors)
+        query = (f'query({variables}) {{ repository(owner:"{OWNER}", name:"{repo}") {{ '
+                 + ' '.join(fields).replace('ORDER', ORDER).replace('PAGE', PAGE) + ' } }')
+        result = json.loads(run('gh', 'api', 'graphql', '-f', 'query=' + query,
+                                *params, timeout=18))
+        if result.get('errors'):
+            raise ValueError('GraphQL errors')
+        batch = result['data']['repository']
+        if 'recent' not in data:
+            data['recent'] = batch['recent']['nodes']
+        for key in list(cursors):
+            page = batch['pullRequests' if key == 'p' else 'issues']
+            for item in page['nodes']:
+                if key == 'i':
+                    item['ready'] = any(label['name'].lower() == 'ready'
+                                        for label in item.pop('labels')['nodes'])
+                    data['issues'].append(item)
+                else:
+                    commits = item.pop('commits')['nodes']
+                    rollup = commits[-1]['commit']['statusCheckRollup'] if commits else None
+                    item['ci'] = (rollup or {}).get('state', '—')
+                    item['links'] = [n['number'] for n in item.pop('closingIssuesReferences')['nodes']
+                                     if n['repository']['nameWithOwner'] == f'{OWNER}/{repo}']
+                    data['prs'].append(item)
+            info = page['pageInfo']
+            if info['hasNextPage']:
+                if not info['endCursor'] or cursors[key] == info['endCursor']:
+                    raise ValueError('invalid cursor')
+                cursors[key] = info['endCursor']
+            else:
+                del cursors[key]
+    data['at'] = time.time()
+    return data
+
+
+def inventory():
+    trees = {}
+    for repo in REPOS:
+        root = ROOT / repo
+        if not root.is_dir():
+            continue
+        output = run('git', '-C', root, 'worktree', 'list', '--porcelain', '-z')
+        for record in output.split('\0\0'):
+            fields = dict(line.split(' ', 1) for line in record.split('\0') if ' ' in line)
+            if 'HEAD' in fields:
+                trees[os.path.realpath(fields['worktree'])] = dict(
+                    repo=repo, sha=fields['HEAD'],
+                    branch=fields.get('branch', '').removeprefix('refs/heads/'))
+    return trees
+
+
+def inspect_tree(path, tree):
+    try:
+        lines = run('git', '--no-optional-locks', '-C', path, 'status',
+                    '--porcelain=v2', '--branch', timeout=8).splitlines()
+        headers = dict(line[2:].split(' ', 1) for line in lines if line.startswith('# '))
+        branch = headers['branch.head']
+        tree.update(branch='' if branch == '(detached)' else branch,
+                    sha=headers['branch.oid'], dirty=sum(not s.startswith('# ') for s in lines))
+    except (OSError, subprocess.SubprocessError, KeyError):
+        tree['dirty'] = None
+    return tree
+
+
+def numbered(branch):
+    match = re.match(r'^(?:[^/]+/)*(?:issue-)?([1-9]\d*)(?:[-_/]|$)', branch)
+    return int(match[1]) if match and not branch.startswith('lane/') else None
+
+
+def associations(tree, prs, override):
+    branch = tree['branch']
+    issue = numbered(branch)
+    issues = list(override.get('issues', [issue] if issue else []))
+    direct = []
+    for pr in prs:
+        source = (pr.get('headRepository') or {}).get('nameWithOwner')
+        if (branch and branch == pr['headRefName'] and source == f"{OWNER}/{tree['repo']}") or (
+                not branch and tree['sha'] == pr['headRefOid']):
+            direct.append(pr['number'])
+            if 'issues' not in override and 'prs' not in override:
+                issues.extend(pr['links'])
+    related = set(issues)
+    numbers = list(override.get('prs', direct))
+    for pr in prs:
+        if 'prs' not in override and related.intersection(pr['links']):
+            numbers.append(pr['number'])
+        if pr['number'] in numbers and 'issues' not in override:
+            issues.extend(pr['links'])
+    return list(dict.fromkeys(issues)), list(dict.fromkeys(numbers))
+
+
+def priority(pr):
+    if pr['mergeable'] == 'CONFLICTING' or pr['ci'] in ('ERROR', 'FAILURE'):
+        return 0
+    if pr['reviewDecision'] == 'CHANGES_REQUESTED':
+        return 1
+    if pr['isDraft']:
+        return 3
+    if pr['reviewDecision'] != 'APPROVED':
+        return 1
+    return 2 if pr['ci'] == 'SUCCESS' else 3
+
+
+def badge(pr):
+    if pr['mergeable'] == 'CONFLICTING':
+        return 'conflict'
+    return {'SUCCESS': '✓', 'FAILURE': '✗ CI', 'ERROR': '✗ CI',
+            'PENDING': '…', 'EXPECTED': '…'}.get(pr['ci'], '—') + (
+                ' draft' if pr['isDraft'] else
+                {'APPROVED': ' approved', 'CHANGES_REQUESTED': ' changes'}.get(
+                    pr['reviewDecision'], ' review'))
+
+
+def checkout(cwd, trees):
+    if cwd:
+        path = Path(os.path.realpath(cwd))
+        for parent in (path, *path.parents):
+            if str(parent) in trees:
+                return str(parent)
+    return ''
+
+
+def external_paths(trees):
+    """Check development processes' working directories without walking checkouts."""
+    try:
+        output = run('lsof', '-nP', '-a', '-u', str(os.getuid()), '-d', 'cwd',
+                     '-c', '/^(codex|claude|agy|node|cursor|opencode)/i', '-Fn', timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {checkout(line[1:], trees) for line in output.splitlines() if line.startswith('n/')}
+
+
+def correlate(snapshot, trees, batches, overrides, external=()):
+    agents = {a['pane_id']: a for a in snapshot['agents']}
+    rows = []
+    for pane in snapshot['panes']:
+        agent = agents.get(pane['pane_id'], {})
+        cwd = (agent.get('foreground_cwd') or pane.get('foreground_cwd')
+               or agent.get('cwd') or pane.get('cwd'))
+        path = checkout(cwd, trees)
+        if agent or path:
+            rows.append(dict(path=path, pane=pane['pane_id'], ws=pane['workspace_id'],
+                             name=agent.get('name') or agent.get('agent') or '',
+                             kind=agent.get('agent', ''), state=agent.get('agent_status', ''),
+                             focused=pane.get('focused', False)))
+    active = {r['path'] for r in rows}.union(external)
+    for path, tree in trees.items():
+        override = overrides.get(path, overrides.get(tree['repo'] + ':' + tree['branch'], {}))
+        batch = batches.get(tree['repo'], {})
+        issues, prs = associations(tree, batch.get('prs', []), override)
+        tree.update(issues=issues, prs=prs, active=bool(path in active or override.get('active')
+                    or (prs and time.time() - batch.get('at', 0) < TTL)))
+    return rows

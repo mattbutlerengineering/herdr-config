@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
 export PATH="/opt/homebrew/bin:/usr/local/bin:/Users/mbutler/.local/bin:$PATH"
 
-/Users/mbutler/.config/herdr/scripts/sync-workspace-meta.sh || true
+python3 -B "$HOME/.config/herdr/scripts/ops_collect.py" inventory || true
 exit 0

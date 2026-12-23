@@ -61,7 +61,7 @@ tab_bar_right_separator = " · "
 tab_bar_right = [
   { type = "zoom" },
   { type = "command", command = "/Users/mbutler/.config/herdr/scripts/status-bar-uptime.sh", interval_seconds = 60, timeout_seconds = 6 },
-  { type = "command", command = "/Users/mbutler/.config/herdr/scripts/status-bar-repo.sh", interval_seconds = 30, timeout_seconds = 5 },
+  { type = "command", command = "/Users/mbutler/.config/herdr/scripts/status-bar-repo.sh", interval_seconds = 10, timeout_seconds = 5 },
   { type = "datetime", format = "%H:%M" },
 ]
 
@@ -139,7 +139,7 @@ height = "82%"
 key = "prefix+alt+q"
 type = "popup"
 command = "/Users/mbutler/.config/herdr/scripts/popup-mbe-ops.sh"
-description = "MBE ops (lanes, PRs, ready queue)"
+description = "MBE Ops dashboard"
 width = "86%"
 height = "82%"
 

@@ -12,6 +12,22 @@ command = ["bash", "on-startup.sh"]
 on = "worktree.created"
 command = ["bash", "on-worktree-created.sh"]
 
+[[events]]
+on = "workspace.created"
+command = ["bash", "on-startup.sh"]
+
+[[events]]
+on = "workspace.closed"
+command = ["bash", "on-startup.sh"]
+
+[[events]]
+on = "worktree.opened"
+command = ["bash", "on-startup.sh"]
+
+[[events]]
+on = "worktree.removed"
+command = ["bash", "on-startup.sh"]
+
 [[actions]]
 id = "sync-metadata"
 title = "Sync MBE/Skills/Status sidebar metadata"
