@@ -7,11 +7,13 @@ from pathlib import Path
 import subprocess
 import time
 
-from ops_collect import STATE, WAITING, request, summary
+from ops_attention import WAITING, pr_status
+from ops_collect import STATE, request, summary
+from ops_inspector import inspect
 from ops_data import (CONFIG, HERDR, OWNER, ROOT, TTL, badge, inspect_tree,
                       priority, read, run)
 
-VIEWS = ['Overview', 'Agents', 'Issues', 'PRs', 'CI', 'Worktrees', 'Inactive']
+VIEWS = ['Overview', 'Agents', 'Issues', 'PRs', 'CI', 'Worktrees', 'Inactive', 'Inbox']
 GROUPS = ['Needs attention', 'Review / decision', 'Approved · passing',
           'Implementation / verification', 'Ready issues', 'Recently completed']
 ACTION = CONFIG / 'plugins/mbe-ops/action-preview-link.sh'
@@ -58,8 +60,8 @@ def rows(data, view, query):
             for key in ('prs', 'issues'):
                 for number in tree[key]:
                     owners.setdefault((tree['repo'], key, number), agents[path])
-    if view in (0, 1, 5, 6):
-        entries = [(p['path'], p) for p in data.get('panes', []) if p['kind']] if view in (0, 1) else []
+    if view in (0, 1, 5, 6, 7):
+        entries = [(p['path'], p) for p in data.get('panes', []) if p['kind']] if view in (0, 1, 7) else []
         if view != 1:
             entries.extend((path, {}) for path, t in data.get('trees', {}).items()
                            if (view == 0 and t['active'] and path not in agents)
@@ -69,10 +71,22 @@ def rows(data, view, query):
             repo = tree.get('repo', '')
             state = pane.get('state', '')
             group = 0 if state in WAITING else (5 if state == 'done' else 3)
+            phase = pane.get('phase', '')
+            if phase in ('Possible stall', 'Check idle edits'):
+                group = 0
+            if view == 7:
+                if group != 0 and phase != 'Available':
+                    continue
+                group = 0 if group == 0 else 5
             name = pane.get('name') or Path(path).name
             branch = tree.get('branch') or ('detached ' + tree['sha'][:8] if tree else '')
             kind = pane.get('kind', '')
             label = ' '.join(filter(None, (state, name, kind if kind != name else '', branch)))
+            if phase:
+                label = f"{name} · {phase} · {state} {pane['duration']}"
+                if pane['task']:
+                    label += ' · ' + pane['task']
+                label += f" · activity {pane['quiet']} ago · {kind} {branch}"
             if tree.get('dirty') is not None:
                 label += f" · {tree['dirty']} dirty" if tree['dirty'] else ' · clean'
             prs, issues = tree.get('prs', []), tree.get('issues', [])
@@ -81,10 +95,23 @@ def rows(data, view, query):
             result.append(Row(group, label.strip(), repo, path, pane.get('pane') or agents.get(path, ''), prs, issues))
     for repo, batch in data.get('repos', {}).items():
         short = 'mbe' if repo == OWNER else repo
-        if view in (0, 3, 4):
+        if view in (0, 3, 4, 7):
             for pr in batch['prs']:
                 n = pr['number']
                 label = f"{short} #{n}  {badge(pr)}  {pr['title']}  {pr['headRefName']} {refs(pr['links'])}"
+                phase = pr_status(pr)
+                if view == 7:
+                    if time.time() - batch['at'] >= TTL or repo in data.get('errors', []):
+                        continue
+                    if priority(pr) not in (0, 1) and phase != 'Ready to ship':
+                        continue
+                    label = f"{phase} · {label}"
+                if pr.get('threads') or pr.get('more_threads'):
+                    count = str(pr.get('threads', 0))
+                    thread_label = f'{count} unresolved'
+                    if pr.get('more_threads'):
+                        thread_label = f'{count}+ unresolved' if pr.get('threads') else 'Check threads'
+                    label = thread_label + ' · ' + label
                 if view == 4:
                     label = f"{pr['ci']}  " + label
                 result.append(Row(priority(pr), label, repo, pane=owners.get((repo, 'prs', n), ''),
@@ -174,6 +201,8 @@ def dashboard(win):
         for repo, batch in data.get('repos', {}).items():
             age = int(time.time() - batch['at'])
             freshness.append(('mbe' if repo == OWNER else repo) + f' {age}s' + (' stale' if age >= TTL else ''))
+        if view == 7 and not items and not query:
+            line(4, 'No current alerts · check source freshness above')
         if data.get('fetching'):
             freshness.append('refreshing…')
         if data.get('errors'):
@@ -194,7 +223,7 @@ def dashboard(win):
         line(height - 4, message or detail, colors[3])
         line(height - 3, f'{pos+1 if items else 0}/{len(items)}   /{query}' + ('▏' if editing else ''), curses.A_BOLD)
         line(height - 2, '↑↓ PgUp/PgDn  / search  Enter jump/open  j agent  g GitHub  i issue  d inspect')
-        line(height - 1, 'Tab view  r refresh  m sync  a ACMM trend  q close', colors[1])
+        line(height - 1, '8 inbox  c checks/reviews  r refresh  m sync  a ACMM trend  q close', colors[1])
         try:
             key = win.get_wch()
         except curses.error:
@@ -203,7 +232,7 @@ def dashboard(win):
         if not editing and key in ('[', ']'):
             target += 1 if key == ']' else -1
             continue
-        if key not in ('i', 'g', 'j', '\n'):
+        if key not in ('i', 'g', 'j', 'c', '\n'):
             target = 0
         if editing:
             if key in ('\n', '\x1b'):
@@ -222,11 +251,13 @@ def dashboard(win):
         elif key in (curses.KEY_DOWN, curses.KEY_UP, curses.KEY_NPAGE, curses.KEY_PPAGE):
             pos += {curses.KEY_DOWN: 1, curses.KEY_UP: -1, curses.KEY_NPAGE: capacity,
                     curses.KEY_PPAGE: -capacity}[key]
-        elif key == '\t' or isinstance(key, str) and key in '1234567':
+        elif key == '\t' or isinstance(key, str) and key in '12345678':
             view = (view + 1) % len(VIEWS) if key == '\t' else int(key) - 1
             pos = 0
             if view in (5, 6):
                 request('inventory')
+        elif key == 'c' and selected and selected.prs:
+            message = inspect(win, data, selected.repo, selected.prs[target % len(selected.prs)])
         elif key in ('r', 'R', 'm', 'M'):
             request('refresh')
             message = 'Refresh requested'

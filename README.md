@@ -26,16 +26,42 @@ Runtime state (`cache/`, `*.log`, `*.sock`, `session.json`, `release-notes.json`
 | `prefix+shift+o` / `prefix+shift+k` | Open / remove worktree |
 | `prefix+backtick` | Last pane |
 
+## Phone approvals
+
+In the Herdr phone app, find **MBE Approvals** on this Mac and swipe right
+to pin it. This is a named Core terminal, `mbe-approvals`. It reports blocked
+status while a local Core agent or a default-session Herdr lane needs input.
+It checks the lists every four seconds and reads a screen only when you
+open a request. No transcript is written to the Ops cache.
+
+1. Use the phone key bar’s ↑ and ↓ to choose an agent. Press Enter to review.
+2. Inspect the visible prompt. Use ↑ and ↓ to scroll and return to the bottom.
+3. Press → only when **Accept once** appears and you agree with the displayed
+   selection. Press ← to leave without replying. Enter reloads the preview.
+
+The shortcut sends a single Enter to the already selected one-time choice.
+The preview expires after 60 seconds. It checks the agent, blocked state and
+screen again immediately before sending. Checking and sending are separate
+terminal operations, so avoid answering simultaneously from another device.
+For questions, sign-in, persistent permissions or unsupported menu layouts,
+reply in the original terminal. No GitHub approval or merge occurs.
+
+Press `q` on the list to close the terminal. To start it again after closing
+it or restarting Core, run `~/.config/herdr/scripts/phone-approvals.sh --start`
+on the Mac. Requires `hc`, `jq`, and the phone app connected to the same Core.
+The launcher reuses the existing live terminal.
+
 ## Using Ops
 
 The overview puts blocked agents, failed checks and conflicts first, followed by
 review decisions, approved passing PRs, ongoing work, ready issues and recent
-completions. The CI view reports the GitHub rollup for each open PR. Use
-ghzinga to inspect individual checks, files and comments.
+completions. The CI view reports the GitHub rollup for each open PR. Press `c` on an open PR for checks and unresolved review threads. Use
+ghzinga to inspect files and the full discussion.
 
 | Key | Action |
 | --- | --- |
-| 1–7 or Tab | Overview, agents, issues, PRs, CI, active worktrees, inactive inventory |
+| 1–8 or Tab | Overview, agents, issues, PRs, CI, active worktrees, inactive inventory, inbox |
+| c | Inspect the selected PR’s checks and unresolved review threads |
 | / | Filter by title, number, agent, branch, repository or path. Enter accepts and Esc clears while editing |
 | ↑ ↓ PgUp PgDn | Move through results |
 | Enter | Jump to the associated agent or open the GitHub item |
@@ -45,6 +71,61 @@ ghzinga to inspect individual checks, files and comments.
 | r / m | Refresh all sources and sidebar |
 | a | Run ACMM trend |
 | q / Esc | Close |
+
+### Lane activity and inbox
+
+Open Ops with `Ctrl+B`, then `Alt+Q`. Press `8` for the searchable inbox. It
+groups blocked or possibly stalled agents, idle edits, failures, conflicts,
+review decisions, ready-to-ship PRs and available agents. Readiness requires
+approval, successful checks, clean merge state, mergeability and no pending
+thread review. Merge decisions remain manual.
+
+The sidebar shows an associated issue or PR title when available. Set
+`"task": "Your short title"` on a local association for work without a GitHub
+title. The timer measures observed time in the current Herdr state. The
+agent view also reports time since a change in state, pane revision,
+scrollback size, checkout, branch, commit, dirty count or latest edit among
+the first 100 dirty entries. Gaps of a minute reset observation. Long-running
+silent commands can look stalled. Idle edits are a reminder to inspect
+possibly abandoned work. Neither signal stops agents or cleans up files.
+
+The collector sends silent Herdr notifications when an item changes category.
+Initial load is silent. Repeated alerts for the same item and category have a
+cooldown. Quiet hours use local time and suppress alerts without replaying
+them later. Equal start and end hours disable quiet hours. Override any
+defaults in untracked `~/.config/herdr/ops-settings.json`. Invalid settings
+disable notifications and show a dashboard error.
+
+```json
+{
+  "stall_minutes": 20,
+  "abandoned_minutes": 120,
+  "cooldown_minutes": 30,
+  "quiet_start": 22,
+  "quiet_end": 8,
+  "notifications": true
+}
+```
+
+### Checks, review threads and manual actions
+
+Press `c`, move with the arrows, then press Enter on an Actions job for failed
+steps, up to 20 matching error lines, and links to the first 100 run artifacts
+that have not expired. Press `o` on a GitHub link to open the job, review
+discussion or artifact. Press `q` to go back. Logs load on demand and are
+never included in the shared snapshot. The infrastructure versus code/test
+hint is a heuristic. Recurrence matches failed check names across open PRs
+in the same repository using the first 50 check contexts per PR. The board
+also samples 50 review threads per PR and flags overflow. The inspector
+paginates all checks and threads.
+
+On a failed job, uppercase `R` requests a rerun of failed jobs and dependencies
+in that workflow run. Uppercase `S` previews a diagnostic prompt with the job
+link and classification. Both require typing `YES`. The workflow attempt
+and open PR head are rechecked before either action. Sending also requires
+one associated idle or done agent with the original identity and a matching
+checkout at the PR head. Raw logs and comments stay out of the prompt.
+No merge, rerun or prompt happens automatically.
 
 ### Associations and freshness
 

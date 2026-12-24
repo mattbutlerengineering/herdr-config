@@ -32,9 +32,11 @@ PAGE = 'pageInfo { hasNextPage endCursor }'
 ORDER = 'orderBy:{field:UPDATED_AT,direction:DESC}'
 PULLS = '''pullRequests(first:50,states:OPEN,after:$p,ORDER) {
  PAGE nodes { number title headRefName headRefOid headRepository { nameWithOwner }
- reviewDecision isDraft mergeable
+ reviewDecision isDraft mergeable mergeStateStatus
+ reviewThreads(first:50) { pageInfo { hasNextPage } nodes { isResolved } }
  closingIssuesReferences(first:30) { nodes { number repository { nameWithOwner } } }
- commits(last:1) { nodes { commit { statusCheckRollup { state } } } } }
+ commits(last:1) { nodes { commit { statusCheckRollup { state
+ contexts(first:50) { nodes { ... on CheckRun { name conclusion } } } } } } } }
 }'''
 ISSUES = '''issues(first:100,states:OPEN,after:$i,ORDER) {
  PAGE nodes { number title labels(first:50) { nodes { name } } }
@@ -76,6 +78,11 @@ def github(repo):
                     commits = item.pop('commits')['nodes']
                     rollup = commits[-1]['commit']['statusCheckRollup'] if commits else None
                     item['ci'] = (rollup or {}).get('state', '—')
+                    threads = item.pop('reviewThreads')
+                    item['threads'] = sum(not t['isResolved'] for t in threads['nodes'])
+                    item['more_threads'] = threads['pageInfo']['hasNextPage']
+                    item['failures'] = [c['name'] for c in (rollup or {}).get('contexts', {}).get('nodes', [])
+                                        if c.get('conclusion') in ('FAILURE', 'TIMED_OUT', 'ACTION_REQUIRED')]
                     item['links'] = [n['number'] for n in item.pop('closingIssuesReferences')['nodes']
                                      if n['repository']['nameWithOwner'] == f'{OWNER}/{repo}']
                     data['prs'].append(item)
@@ -112,8 +119,21 @@ def inspect_tree(path, tree):
                     '--porcelain=v2', '--branch', timeout=8).splitlines()
         headers = dict(line[2:].split(' ', 1) for line in lines if line.startswith('# '))
         branch = headers['branch.head']
+        # A file can change repeatedly while the number of dirty files stays fixed.
+        # Bound metadata reads even during a large code generation run.
+        changed = [s for s in lines if not s.startswith('# ')]
+        latest = 0
+        for line in changed[:100]:
+            fields = {'1': 8, '2': 9, 'u': 10, '?': 1}.get(line[:1])
+            if not fields:
+                continue
+            name = line.split(' ', fields)[-1].split('\t')[0]
+            try:
+                latest = max(latest, os.lstat(os.path.join(path, name)).st_mtime_ns)
+            except OSError:
+                pass
         tree.update(branch='' if branch == '(detached)' else branch,
-                    sha=headers['branch.oid'], dirty=sum(not s.startswith('# ') for s in lines))
+                    sha=headers['branch.oid'], dirty=len(changed), edited=latest)
     except (OSError, subprocess.SubprocessError, KeyError):
         tree['dirty'] = None
     return tree
@@ -149,7 +169,7 @@ def associations(tree, prs, override):
 def priority(pr):
     if pr['mergeable'] == 'CONFLICTING' or pr['ci'] in ('ERROR', 'FAILURE'):
         return 0
-    if pr['reviewDecision'] == 'CHANGES_REQUESTED':
+    if pr.get('threads') or pr.get('more_threads') or pr['reviewDecision'] == 'CHANGES_REQUESTED':
         return 1
     if pr['isDraft']:
         return 3
@@ -197,6 +217,9 @@ def correlate(snapshot, trees, batches, overrides, external=()):
         path = checkout(cwd, trees)
         if agent or path:
             rows.append(dict(path=path, pane=pane['pane_id'], ws=pane['workspace_id'],
+                             identity=(agent.get('agent_session') or {}).get('value') or pane.get('terminal_id') or pane['pane_id'],
+                             revision=agent.get('revision', pane.get('revision')),
+                             scroll=pane.get('scroll', {}).get('max_offset_from_bottom'),
                              name=agent.get('name') or agent.get('agent') or '',
                              kind=agent.get('agent', ''), state=agent.get('agent_status', ''),
                              focused=pane.get('focused', False)))
@@ -205,6 +228,6 @@ def correlate(snapshot, trees, batches, overrides, external=()):
         override = overrides.get(path, overrides.get(tree['repo'] + ':' + tree['branch'], {}))
         batch = batches.get(tree['repo'], {})
         issues, prs = associations(tree, batch.get('prs', []), override)
-        tree.update(issues=issues, prs=prs, active=bool(path in active or override.get('active')
+        tree.update(issues=issues, prs=prs, task=override.get('task', ''), active=bool(path in active or override.get('active')
                     or (prs and time.time() - batch.get('at', 0) < TTL)))
     return rows

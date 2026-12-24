@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 
+from ops_attention import DEFAULTS, WAITING, settings, track, transitions
 from ops_data import (CONFIG, HERDR, REPOS, ROOT, TTL, badge, correlate, external_paths, github,
                       inspect_tree, inventory, priority, read, run)
 
@@ -16,7 +17,6 @@ base = CONFIG / 'sessions' / session if session and session != 'default' else CO
 socket = os.getenv('HERDR_SOCKET_PATH') or str(base / 'herdr.sock')
 CACHE = CONFIG / 'cache' / ('ops-' + hashlib.sha256(socket.encode()).hexdigest()[:16])
 STATE = CACHE / 'snapshot.json'
-WAITING = ('blocked', 'waiting', 'needs_input', 'awaiting_input')
 
 
 def request(event=''):
@@ -85,12 +85,15 @@ def report(data, previous):
         tree = data['trees'].get(row.get('path'), {})
         batch = data['repos'].get(tree.get('repo'), {})
         values = tokens(row, tree, batch)
+        activity = (row['phase'] + ' · ' + row['duration']) if row.get('phase') else ''
+        title = ''.join(c if c.isprintable() else ' ' for c in row.get('task', ''))
+        values += (title[:75], activity)
         last, when = previous.get(wid, (None, 0))
         if values == last and time.time() - when < 45:
             continue
         args = [HERDR, 'workspace', 'report-metadata', wid, '--source', 'mbe-ops',
                 '--ttl-ms', '90000']
-        for key, value in zip(('stage', 'meta'), values):
+        for key, value in zip(('stage', 'meta', 'task', 'activity'), values):
             args.extend(['--token', key + '=' + value] if value else ['--clear-token', key])
         try:
             run(*args, timeout=2)
@@ -115,7 +118,7 @@ def overrides():
     if not isinstance(links, dict):
         raise ValueError()
     for entry in links.values():
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or not isinstance(entry.get('task', ''), str):
             raise ValueError()
         for field in ('issues', 'prs'):
             nums = entry.get(field, [])
@@ -137,7 +140,8 @@ def publish_results(batches, tasks, errors):
 
 
 def serve():
-    batches = read(STATE, {}).get('repos', {})
+    prior = read(STATE, {})
+    batches = prior.get('repos', {})
     trees, previous, tasks, errors = {}, {}, {}, set()
     refresh = scan = failures = 0
     external = set()
@@ -190,11 +194,30 @@ def serve():
             panes = correlate(snap, trees, batches, links, external)
             data = dict(at=time.time(), repos=batches, panes=panes, trees=trees,
                         workspaces={w['workspace_id']: w.get('label') for w in snap['workspaces']},
-                        errors=sorted(errors), fetching=list(tasks))
+                        fetching=list(tasks))
+            try:
+                options = settings()
+                errors.discard('ops-settings.json')
+            except (OSError, ValueError):
+                options = dict(DEFAULTS, notifications=False)
+                errors.add('ops-settings.json')
+            data['errors'] = sorted(errors)
+            track(data, prior, options)
+            notices = transitions(data, prior, options)
+            prior = data
             tmp = STATE.with_suffix('.tmp')
             tmp.write_text(json.dumps(data))
             tmp.replace(STATE)
             report(data, previous)
+            if notices:
+                body = ' · '.join(notices[:2])
+                if len(notices) > 2:
+                    body += f' +{len(notices)-2} more'
+                try:
+                    run(HERDR, 'notification', 'show', 'MBE Ops', '--body', body,
+                        '--sound', 'none', timeout=2)
+                except (OSError, subprocess.SubprocessError):
+                    print('Notification unavailable', flush=True)
             for _ in range(10):
                 if any(task.done() for task in (*tasks.values(), *scans.values())):
                     break

@@ -70,6 +70,8 @@ row_gap = 0
 rows = [
   ["state_icon", { token = "workspace", bold = true }],
   [{ token = "branch", fg = "#a8a49d" }, "git_status"],
+  [{ token = "$task", fg = "#edeae5" }],
+  [{ token = "$activity", fg = "#d58ac4" }],
   [{ token = "$stage", fg = "#d4a23a", dim = false }, { token = "$meta", fg = "#5cc4b4", dim = true }],
 ]
 
