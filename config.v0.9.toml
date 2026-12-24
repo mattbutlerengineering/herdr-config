@@ -1,0 +1,34 @@
+# Herdr >= 0.9.0 additive overlay — merged into config.toml automatically by ./install.sh
+# Keeps config.toml strictly compatible with Herdr 0.8.x while staging v0.9.5+ features.
+
+[session]
+startup_per_agent_delay_ms = 100
+
+[keys]
+clear_pane = "prefix+ctrl+k"
+
+[ui.sidebar.spaces]
+rows = [
+  ["state_icon", { token = "workspace", bold = true }],
+  [{ token = "branch", fg = "#a8a49d" }, "git_status"],
+  [{ token = "$task", fg = "#edeae5" }],
+  [{ token = "$activity", fg = "#d58ac4", rules = [
+    { contains = "Needs input", fg = "#e2695a", bold = true },
+    { contains = "Possible stall", fg = "#e2695a", bold = true },
+    { contains = "overlap", fg = "#e2695a", bold = true },
+    { contains = "High context", fg = "#e2695a", bold = true },
+    { contains = "Ready to ship", fg = "#9aaa4c" },
+    { contains = "Verifying", fg = "#d4a23a" },
+  ]}],
+  [{ token = "$stage", fg = "#d4a23a", dim = false, rules = [
+    { contains = "blocked", fg = "#e2695a", bold = true },
+    { contains = "done", fg = "#9aaa4c" },
+  ]}, { token = "$meta", fg = "#5cc4b4", dim = true, rules = [
+    { contains = "✗ CI", fg = "#e2695a", bold = true },
+    { contains = "conflict", fg = "#e2695a", bold = true },
+    { contains = "overlap", fg = "#e2695a", bold = true },
+    { contains = "✓ approved", fg = "#9aaa4c" },
+    { contains = "…", fg = "#d4a23a" },
+    { contains = "changes", fg = "#d4a23a" },
+  ]}],
+]

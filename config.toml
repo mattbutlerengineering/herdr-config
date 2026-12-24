@@ -1,5 +1,6 @@
 # Herdr configuration — portable, repo-agnostic multi-agent setup
-# Run ./install.sh to render paths and link the herdr.ops plugin.
+# Run ./install.sh to render paths, merge config.v0.9.toml on Herdr >= 0.9.0,
+# and link the herdr.ops plugin.
 
 onboarding = false
 
@@ -37,6 +38,10 @@ directory = "~/.herdr/worktrees"
 
 [session]
 resume_agents_on_restore = true
+
+[experimental]
+pane_history = true
+kitty_graphics = true
 
 [ui]
 sidebar_width = 30
@@ -98,7 +103,7 @@ codex = [
 ]
 
 [ui.toast]
-delivery = "herdr"
+delivery = "system"
 delay_seconds = 1
 
 [ui.toast.herdr]
@@ -110,6 +115,8 @@ position = "bottom-center"
 
 [ui.sound]
 enabled = true
+done_path = "sounds/done.mp3"
+request_path = "sounds/request.mp3"
 
 [keys]
 prefix = "ctrl+b"
@@ -120,6 +127,10 @@ previous_agent = "prefix+shift+a"
 open_worktree = "prefix+shift+o"
 remove_worktree = "prefix+shift+k"
 last_pane = "prefix+backtick"
+move_tab_previous = "alt+shift+left"
+move_tab_next = "alt+shift+right"
+previous_workspace = "prefix+ctrl+p"
+next_workspace = "prefix+ctrl+n"
 
 [[keys.command]]
 key = "prefix+alt+s"
@@ -166,3 +177,67 @@ key = "prefix+alt+m"
 type = "plugin_action"
 command = "herdr.ops.sync-metadata"
 description = "Sync sidebar metadata"
+
+[[keys.command]]
+key = "prefix+alt+e"
+type = "plugin_action"
+command = "herdr.ops.open-in-editor"
+description = "Open worktree in editor"
+
+[[keys.command]]
+key = "prefix+alt+v"
+type = "plugin_action"
+command = "herdr.ops.second-opinion"
+description = "Cross-vendor read-only second opinion split"
+
+[[keys.command]]
+key = "prefix+alt+b"
+type = "popup"
+command = "$HOME/.config/herdr/scripts/popup-abtop.sh"
+description = "abtop live agent telemetry"
+width = "88%"
+height = "84%"
+
+[[keys.command]]
+key = "prefix+alt+d"
+type = "popup"
+command = "$HOME/.config/herdr/scripts/popup-diff-review.sh"
+description = "Local hunk diff review"
+width = "88%"
+height = "84%"
+
+[[keys.command]]
+key = "prefix+alt+r"
+type = "popup"
+command = "$HOME/.config/herdr/scripts/popup-briefing.sh"
+description = "Return-to-desk catch-up briefing"
+width = "86%"
+height = "80%"
+
+[[keys.command]]
+key = "prefix+alt+g"
+type = "popup"
+command = "$HOME/.config/herdr/scripts/popup-lazygit.sh"
+description = "lazygit popup"
+width = "88%"
+height = "84%"
+
+[[keys.command]]
+key = "prefix+alt+h"
+type = "popup"
+command = "$HOME/.config/herdr/scripts/popup-memex.sh"
+description = "Cross-agent transcript search (memex)"
+width = "88%"
+height = "84%"
+
+[[keys.command]]
+key = "prefix+alt+k"
+type = "plugin_action"
+command = "herdr.ops.quick-actions"
+description = "Fuzzy quick actions"
+
+[[keys.command]]
+key = "prefix+alt+l"
+type = "plugin_action"
+command = "herdr.ops.project-layouts"
+description = "Declarative project/worktree layouts"

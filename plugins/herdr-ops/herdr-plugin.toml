@@ -76,6 +76,18 @@ title = "Open cross-vendor read-only second opinion"
 contexts = ["pane", "workspace"]
 command = ["bash", "action-second-opinion.sh"]
 
+[[actions]]
+id = "project-layouts"
+title = "Declarative project/worktree layouts"
+contexts = ["pane", "workspace"]
+command = ["bash", "action-project-layouts.sh"]
+
+[[actions]]
+id = "quick-actions"
+title = "Fuzzy quick actions"
+contexts = ["pane", "workspace"]
+command = ["bash", "action-quick-actions.sh"]
+
 [[panes]]
 id = "diff-review"
 title = "Diff Review"
