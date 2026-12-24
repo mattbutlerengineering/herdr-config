@@ -241,3 +241,11 @@ key = "prefix+alt+l"
 type = "plugin_action"
 command = "herdr.ops.project-layouts"
 description = "Declarative project/worktree layouts"
+
+[[keys.command]]
+key = "prefix+alt+n"
+type = "popup"
+command = "$HOME/.config/herdr/scripts/popup-issue-create.sh"
+description = "Create GitHub issue"
+width = "76%"
+height = "72%"

@@ -16,7 +16,7 @@ cp ops-config.example.json ~/.config/herdr/ops-config.json
 
 `install.sh` renders `$HOME` paths, symlinks `scripts/`, `sounds/`, and `plugins/` into `~/.config/herdr`, merges `config.v0.9.toml` automatically when Herdr `>= 0.9.0` (staggered agent restore, `clear_pane`, conditional sidebar rules), validates with `herdr config check`, and links `plugins/herdr-ops`.
 
-Run `./install.sh --app` to link `app/mods/` (`ops-spaces-map`, `ops-inbox`, `ops-briefing`, `ops-github-link`), `app/layouts/ops-board.json` ("Spaces Board" full-window visualization), `app/AGENTS.local.md`, `app/templates/` into `~/.config/herdr-core/templates/`, and configure `sounds` + `worktrees.directory` in `~/.config/herdr-app/settings.json` for `Herdr.app` (validating mods with `herdr-app check` when installed). Run `./install.sh --core` to link only the `herdr-core` role templates. Desktop App mods reuse `scripts/ops_briefing.py --spaces-json` / `--summary-json` / `--ack`, `scripts/ops_second_opinion.py --plan-json`, and `scripts/ops_config.py match-url`.
+Run `./install.sh --app` to link `app/mods/` (`ops-spaces-map`, `ops-issue-create`, `ops-inbox`, `ops-briefing`, `ops-github-link`), `app/layouts/ops-board.json` ("Spaces Board" full-window visualization), `app/AGENTS.local.md`, `app/templates/` into `~/.config/herdr-core/templates/`, and configure `sounds` + `worktrees.directory` in `~/.config/herdr-app/settings.json` for `Herdr.app` (validating mods with `herdr-app check` when installed). Run `./install.sh --core` to link only the `herdr-core` role templates. Desktop App mods reuse `scripts/ops_briefing.py --spaces-json` / `--summary-json` / `--ack`, `scripts/ops_issue_create.py --repos-json` / `--labels-json` / `--create-json-arg`, `scripts/ops_second_opinion.py --plan-json`, and `scripts/ops_config.py match-url`.
 
 ### Upgrading to Herdr `>= 0.9.5` & Agent Integrations
 ```bash
@@ -61,6 +61,7 @@ herdr server reload-config
 | `prefix+alt+h` | Cross-agent transcript search (`memex` or built-in fallback) |
 | `prefix+alt+k` | Fuzzy quick-action palette |
 | `prefix+alt+l` | Declarative project/worktree layouts |
+| `prefix+alt+n` | Create GitHub issue popup (explicit `YES` confirm) |
 | `prefix+alt+s` | Live status popup (configured `status_feed`) |
 | `prefix+alt+p` | Pipeline board popup (configured `pipeline`) |
 | `prefix+alt+c` | Repo CI precheck popup |
@@ -84,6 +85,7 @@ herdr server reload-config
 | `e` | Open selected worktree in editor |
 | `x` | Live Cross-Worktree Collision Radar detail (`j` to jump to colliding agents) |
 | `N` | Guarded ready-issue dispatch (`YES` confirm -> worktree + workspace + link-only prompt) |
+| `I` | Create GitHub issue (`YES` confirm, defaults to selected repo) |
 | `X` | Guarded inactive worktree cleanup on view `6` (refuses dirty/unmerged/main, `YES` confirm) |
 | `/` | Filter rows (`Enter` accept, `Esc` clear) |
 | `j` / `g` / `i` / `Enter` | Focus agent / open PR / open issue / jump |
