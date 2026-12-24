@@ -34,6 +34,21 @@ class SecondOpinionTests(unittest.TestCase):
         self.assertIn('Do NOT modify any files', p)
         self.assertIn('untrusted', p.lower())
 
+    def test_plan_review_json(self):
+        from unittest.mock import patch
+        with patch('ops_second_opinion._git_coords', return_value=('/tmp/wt', 'feat/x', 'abc123')), \
+             patch('ops_second_opinion.choose_reviewer', return_value='codex'):
+            plan = so.plan_review('/tmp/wt', 'claude', 'https://github.com/acme/app/pull/1')
+            self.assertTrue(plan['ok'])
+            self.assertEqual(plan['vendor'], 'codex')
+            self.assertEqual(plan['argv'][:3], ['codex', '--sandbox', 'read-only'])
+            self.assertIn('abc123...HEAD', plan['argv'][3])
+        with patch('ops_second_opinion._git_coords', return_value=('/tmp/wt', 'feat/x', '')), \
+             patch('ops_second_opinion.choose_reviewer', return_value=''):
+            plan = so.plan_review('/tmp/wt', 'codex')
+            self.assertFalse(plan['ok'])
+            self.assertIn('No alternate', plan['error'])
+
 
 if __name__ == '__main__':
     unittest.main()

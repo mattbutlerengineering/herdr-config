@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import time
 
+import sys
+
 from ops_attention import age, pr_status
 import ops_config
 from ops_data import CONFIG, TTL, priority, read
@@ -288,9 +290,46 @@ def show_briefing(win, cache_dir, data, navigate_fn=None, inspect_fn=None):
                 message = 'No matching target'
 
 
+def latest_cache_dir(default_dir=None):
+    """Return default_dir if it has snapshot.json, else the freshest ops-*/ cache dir."""
+    if default_dir and (Path(default_dir) / 'snapshot.json').exists():
+        return Path(default_dir)
+    root = CONFIG / 'cache'
+    if root.is_dir():
+        candidates = sorted(root.glob('ops-*/snapshot.json'), key=lambda p: p.stat().st_mtime, reverse=True)
+        if candidates:
+            return candidates[0].parent
+    return Path(default_dir) if default_dir else root
+
+
+def summary_payload(cache_dir, now=None):
+    """Build JSON-serializable briefing and collision radar summary from local cache only."""
+    now = time.time() if now is None else now
+    cdir = Path(cache_dir)
+    data = read(cdir / 'snapshot.json', {})
+    events = read_events(cdir)
+    wm = read_watermark(cdir)
+    report = summarize(events, data, wm, now=now)
+    return {
+        **report,
+        'collisions': data.get('collisions', []),
+        'watermark': wm,
+        'should_banner': should_banner(cdir, now=now),
+    }
+
+
 if __name__ == '__main__':
     from ops_collect import CACHE, STATE
+    cdir = latest_cache_dir(CACHE)
+    if '--summary-json' in sys.argv[1:]:
+        print(json.dumps(summary_payload(cdir)))
+        raise SystemExit(0)
+    if '--ack' in sys.argv[1:]:
+        ts = ack_watermark(cdir)
+        print(json.dumps({'ok': True, 'last_seen_at': ts}))
+        raise SystemExit(0)
+
     def _main(win):
-        data = read(STATE, {})
-        show_briefing(win, CACHE, data)
+        data = read(cdir / 'snapshot.json', read(STATE, {}))
+        show_briefing(win, cdir, data)
     curses.wrapper(_main)

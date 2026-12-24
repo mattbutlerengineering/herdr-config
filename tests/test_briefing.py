@@ -69,6 +69,24 @@ class BriefingTests(unittest.TestCase):
         self.assertEqual(pr_entry['from'], 'Verifying')
         self.assertEqual(pr_entry['to'], 'CI failed')
 
+    def test_summary_payload_and_ack(self):
+        import json
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td)
+            (cdir / 'snapshot.json').write_text(json.dumps({
+                'at': 200,
+                'collisions': [{'key': 'c1', 'repo': 'acme/app', 'count': 2, 'branches': ['a', 'b'], 'files': ['x.py'], 'zones': []}],
+                'panes': [],
+                'repos': {},
+                'errors': [],
+            }))
+            briefing.ack_watermark(cdir, 100.0)
+            payload = briefing.summary_payload(cdir, now=200 + briefing.AWAY_BANNER_SECONDS)
+            self.assertEqual(len(payload['collisions']), 1)
+            self.assertTrue(payload['should_banner'])
+            self.assertEqual(payload['watermark'], 100.0)
+            self.assertIn('WHILE YOU WERE AWAY', payload['header'])
+
 
 if __name__ == '__main__':
     unittest.main()

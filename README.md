@@ -16,6 +16,8 @@ cp ops-config.example.json ~/.config/herdr/ops-config.json
 
 `install.sh` renders `$HOME` paths, symlinks `scripts/`, `sounds/`, and `plugins/` into `~/.config/herdr`, merges `config.v0.9.toml` automatically when Herdr `>= 0.9.0` (staggered agent restore, `clear_pane`, conditional sidebar rules), validates with `herdr config check`, and links `plugins/herdr-ops`.
 
+Run `./install.sh --app` to also wire `sounds/done.mp3` and `sounds/request.mp3` into `~/.config/herdr-app/settings.json` for `Herdr.app`. Desktop App mods can reuse `scripts/ops_briefing.py --summary-json` / `--ack` and `scripts/ops_second_opinion.py --plan-json`.
+
 ### Upgrading to Herdr `>= 0.9.5` & Agent Integrations
 ```bash
 herdr update --handoff

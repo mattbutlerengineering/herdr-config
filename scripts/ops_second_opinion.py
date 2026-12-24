@@ -163,7 +163,41 @@ def launch(target_path='', source_pane='', item_url=''):
     return True, f'Opened {vendor} read-only second opinion ({new_pane})'
 
 
+def plan_review(target_path='', author_kind='', item_url=''):
+    """Compute a read-only cross-vendor review plan without modifying panes or sockets."""
+    try:
+        options = settings()
+    except (OSError, ValueError):
+        options = {'reviewer_map': DEFAULT_REVIEWER_MAP}
+    reviewer_map = options.get('reviewer_map', DEFAULT_REVIEWER_MAP)
+    cwd = target_path or os.getenv('HERDR_ACTIVE_PANE_CWD') or os.getcwd()
+    try:
+        root, branch, merge_base = _git_coords(cwd)
+    except (OSError, subprocess.SubprocessError):
+        return {'ok': False, 'error': f'Not inside a Git worktree: {cwd}'}
+    vendor = choose_reviewer(author_kind, reviewer_map)
+    if not vendor:
+        return {'ok': False, 'error': f'No alternate reviewer CLI installed (author: {author_kind or "shell"})'}
+    prompt = build_prompt(root, branch, merge_base, item_url)
+    return {
+        'ok': True,
+        'root': root,
+        'branch': branch,
+        'merge_base': merge_base,
+        'vendor': vendor,
+        'argv': build_command(vendor, prompt),
+    }
+
+
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == '--plan-json':
+        plan = plan_review(
+            target_path=sys.argv[2] if len(sys.argv) > 2 else '',
+            author_kind=sys.argv[3] if len(sys.argv) > 3 else '',
+            item_url=sys.argv[4] if len(sys.argv) > 4 else '',
+        )
+        print(json.dumps(plan))
+        raise SystemExit(0 if plan['ok'] else 1)
     ok, msg = launch(
         target_path=sys.argv[1] if len(sys.argv) > 1 else '',
         source_pane=sys.argv[2] if len(sys.argv) > 2 else '',

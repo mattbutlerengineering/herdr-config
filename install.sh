@@ -91,6 +91,35 @@ if [[ "${1:-}" == "--render-only" ]]; then
   exit 0
 fi
 
+configure_app_sounds() {
+  local app_dir="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+  local settings_file="$app_dir/settings.json"
+  if [[ ! -f "$settings_file" ]]; then
+    echo "Herdr.app settings not found at $settings_file (skipping app sound setup)."
+    return 0
+  fi
+  python3 - "$settings_file" "$TARGET_DIR/sounds/done.mp3" "$TARGET_DIR/sounds/request.mp3" <<'PY'
+import json, pathlib, sys
+settings_path, done_mp3, req_mp3 = sys.argv[1:4]
+p = pathlib.Path(settings_path)
+data = json.loads(p.read_text(encoding='utf-8'))
+sounds = dict(data.get('sounds') or {})
+sounds['enabled'] = True
+sounds['done'] = done_mp3
+sounds['blocked'] = req_mp3
+data['sounds'] = sounds
+tmp = p.with_suffix('.json.tmp')
+tmp.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+tmp.replace(p)
+print(f'Configured Herdr.app sounds in {p}')
+PY
+}
+
+if [[ "${1:-}" == "--app" ]]; then
+  configure_app_sounds
+  exit 0
+fi
+
 echo "Detected Herdr version: $version"
 mkdir -p "$TARGET_DIR"
 if [[ ! -f "$TARGET_DIR/ops-config.json" && -f "$REPO_DIR/ops-config.example.json" ]]; then
