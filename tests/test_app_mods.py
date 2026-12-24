@@ -12,7 +12,7 @@ class AppModsAndPackagingTests(unittest.TestCase):
     def test_mods_structure_and_zero_network_render(self):
         mods_root = REPO_ROOT / 'app' / 'mods'
         mod_dirs = sorted(p for p in mods_root.iterdir() if p.is_dir())
-        self.assertGreaterEqual(len(mod_dirs), 4)
+        self.assertGreaterEqual(len(mod_dirs), 5)
         for mod_dir in mod_dirs:
             self.assertTrue((mod_dir / 'main.js').is_file(), f'Missing main.js in {mod_dir.name}')
             self.assertTrue((mod_dir / 'RECIPE.md').is_file(), f'Missing RECIPE.md in {mod_dir.name}')
@@ -26,6 +26,8 @@ class AppModsAndPackagingTests(unittest.TestCase):
         # Validate ops-spaces-map palette and ops-board layout JSON
         spaces_manifest = json.loads((mods_root / 'ops-spaces-map' / 'mod.json').read_text(encoding='utf-8'))
         self.assertTrue(spaces_manifest.get('palette'))
+        issue_manifest = json.loads((mods_root / 'ops-issue-create' / 'mod.json').read_text(encoding='utf-8'))
+        self.assertTrue(issue_manifest.get('palette'))
         board_layout = json.loads((REPO_ROOT / 'app' / 'layouts' / 'ops-board.json').read_text(encoding='utf-8'))
         self.assertEqual(board_layout.get('title'), 'Spaces Board')
         self.assertTrue((REPO_ROOT / 'app' / 'layouts' / 'ops-board.svg').is_file())
@@ -65,6 +67,7 @@ class AppModsAndPackagingTests(unittest.TestCase):
             self.assertTrue((app_home / 'mods' / 'ops-briefing').is_symlink())
             self.assertTrue((app_home / 'mods' / 'ops-github-link').is_symlink())
             self.assertTrue((app_home / 'mods' / 'ops-spaces-map').is_symlink())
+            self.assertTrue((app_home / 'mods' / 'ops-issue-create').is_symlink())
             self.assertTrue((app_home / 'layouts' / 'ops-board.json').is_symlink())
             self.assertTrue((app_home / 'layouts' / 'ops-board.svg').is_symlink())
             self.assertEqual(user_agents.read_text(encoding='utf-8'), '# custom user notes\n')

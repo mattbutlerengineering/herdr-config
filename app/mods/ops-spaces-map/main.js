@@ -789,9 +789,26 @@ export default class OpsSpacesMap extends View {
                     el.child(this.pill(t, `rstale-${repo.key}`, "stale", t.dim, t.raised))
                   )
               )
-              .when(Boolean(repo.local_path), (el) =>
+              .when(repo.key !== "__other__", (el) =>
                 el.child(
-                  this.button(t, `newsp-${repo.key}`, "+ Space", () => this.openWorktree(repo.local_path, repo.alias))
+                  h_flex()
+                    .gap(6)
+                    .child(
+                      this.button(t, `newiss-${repo.key}`, "+ Issue", () =>
+                        openOverlay({
+                          mod: "ops-issue-create",
+                          kind: "dialog",
+                          width: 640,
+                          height: 600,
+                          props: { repo: repo.key },
+                        })
+                      )
+                    )
+                    .when(Boolean(repo.local_path), (b) =>
+                      b.child(
+                        this.button(t, `newsp-${repo.key}`, "+ Space", () => this.openWorktree(repo.local_path, repo.alias))
+                      )
+                    )
                 )
               )
           )

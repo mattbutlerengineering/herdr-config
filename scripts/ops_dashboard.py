@@ -307,7 +307,7 @@ def dashboard(win):
         line(height - 4, message or detail, colors[3])
         line(height - 3, f'{pos+1 if items else 0}/{len(items)}   /{query}' + ('▏' if editing else ''), curses.A_BOLD)
         line(height - 2, '↑↓ / search  Enter jump  j agent  g PR  i issue  d stat  D diff  v 2nd-op  e edit  x radar  B brief')
-        line(height - 1, '8 inbox  c checks/threads  N dispatch  X cleanup(6)  r refresh  a trend  q close', colors[1])
+        line(height - 1, '8 inbox  c checks/threads  I new-issue  N dispatch  X cleanup(6)  r refresh  a trend  q close', colors[1])
         try:
             key = win.get_wch()
         except curses.error:
@@ -404,6 +404,18 @@ def dashboard(win):
                 message = (res.stdout or res.stderr).strip()[:120] or 'Second opinion launched'
             except (OSError, subprocess.SubprocessError) as exc:
                 message = f'Second opinion failed: {exc}'
+        elif key == 'I':
+            target_path = selected.path if selected and selected.path else ''
+            script = Path(__file__).resolve().parent / 'ops_issue_create.py'
+            curses.endwin()
+            try:
+                subprocess.call(['python3', '-B', str(script), target_path])
+            except (OSError, subprocess.SubprocessError) as exc:
+                print(f'Issue creator failed: {exc}')
+            input('Press Enter to return')
+            win.refresh()
+            request('refresh')
+            message = 'Refreshed after issue creator'
         elif key == 'N' and selected and selected.kind == 'issue' and isinstance(selected.extra, dict):
             item = selected.extra
             if not item.get('ready'):

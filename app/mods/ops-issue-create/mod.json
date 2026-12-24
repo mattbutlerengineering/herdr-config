@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Create GitHub Issue",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Create GitHub Issue",
+      "command": "mod.open",
+      "args": { "name": "ops-issue-create" },
+      "words": "github issue new bug enhancement create"
+    }
+  ]
+}
