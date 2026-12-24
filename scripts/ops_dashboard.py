@@ -8,16 +8,19 @@ import subprocess
 import time
 
 from ops_attention import WAITING, pr_status
-from ops_collect import STATE, request, summary
+from ops_briefing import should_banner, show_briefing
+from ops_collect import CACHE, STATE, request, summary
 import ops_config
 from ops_data import (CONFIG, HERDR, TTL, badge, inspect_tree,
                       priority, read, run)
-from ops_inspector import inspect
+from ops_inspector import confirm, inspect
+from ops_worktree import check_cleanup_eligible, cleanup_worktree
 
 VIEWS = ['Overview', 'Agents', 'Issues', 'PRs', 'CI', 'Worktrees', 'Inactive', 'Inbox']
 GROUPS = ['Needs attention', 'Review / decision', 'Approved · passing',
           'Implementation / verification', 'Ready issues', 'Recently completed']
 ACTION = CONFIG / 'plugins/herdr-ops/action-preview-link.sh'
+EDITOR_ACTION = CONFIG / 'plugins/herdr-ops/action-open-editor.sh'
 
 
 @dataclass
@@ -29,8 +32,12 @@ class Row:
     pane: str = ''
     prs: tuple = ()
     issues: tuple = ()
+    kind: str = ''
+    extra: object = None
 
     def identity(self):
+        if self.kind == 'collision':
+            return ('collision', self.repo, self.label)
         if self.path or not self.repo:
             return ('local', self.path, self.pane)
         return (self.repo, 'pr', self.prs[0]) if self.prs else (self.repo, 'issue', self.issues[0])
@@ -62,6 +69,12 @@ def rows(data, view, query, cfg=None):
             for key in ('prs', 'issues'):
                 for number in tree[key]:
                     owners.setdefault((tree['repo'], key, number), agents[path])
+    if view in (0, 7):
+        for col in data.get('collisions', []):
+            sample = ', '.join((col.get('zones') or []) + (col.get('files') or []))[:60]
+            brs = ' ↔ '.join(col.get('branches', []))
+            label = f"⚡ {col['count']} shared with {brs} ({sample})"
+            result.append(Row(0, label, col['repo'], kind='collision', extra=col))
     if view in (0, 1, 5, 6, 7):
         entries = [(p['path'], p) for p in data.get('panes', []) if p['kind']] if view in (0, 1, 7) else []
         if view != 1:
@@ -74,7 +87,7 @@ def rows(data, view, query, cfg=None):
             state = pane.get('state', '')
             group = 0 if state in WAITING else (5 if state == 'done' else 3)
             phase = pane.get('phase', '')
-            if phase in ('Possible stall', 'Check idle edits'):
+            if phase in ('Possible stall', 'Check idle edits', 'High context'):
                 group = 0
             if view == 7:
                 if group != 0 and phase != 'Available':
@@ -89,6 +102,10 @@ def rows(data, view, query, cfg=None):
                 if pane['task']:
                     label += ' · ' + pane['task']
                 label += f" · activity {pane['quiet']} ago · {kind} {branch}"
+            if pane.get('ctx_pct') is not None:
+                label += f" · ctx {int(round(pane['ctx_pct']))}%"
+            if pane.get('ports'):
+                label += ' · :' + ',:'.join(str(p) for p in pane['ports'])
             if tree.get('dirty') is not None:
                 label += f" · {tree['dirty']} dirty" if tree['dirty'] else ' · clean'
             prs, issues = tree.get('prs', []), tree.get('issues', [])
@@ -124,7 +141,8 @@ def rows(data, view, query, cfg=None):
                     continue
                 n = item['number']
                 label = f"{short} #{n}  " + ('ready  ' if item['ready'] else '') + item['title']
-                result.append(Row(4, label, repo, pane=owners.get((repo, 'issues', n), ''), issues=(n,)))
+                result.append(Row(4, label, repo, pane=owners.get((repo, 'issues', n), ''),
+                                  issues=(n,), kind='issue', extra=item))
         if view == 0:
             for pr in batch['recent']:
                 result.append(Row(5, f"{short} #{pr['number']} merged  {pr['title']}", repo, prs=(pr['number'],)))
@@ -144,6 +162,50 @@ def navigate(row, key, index=0):
         subprocess.run(['bash', ACTION, url], env=env, capture_output=True, timeout=8, check=True)
         return True
     return False
+
+
+def show_collisions(win, data, selected=None):
+    collisions = data.get('collisions', [])
+    if selected and selected.kind == 'collision' and isinstance(selected.extra, dict):
+        collisions = [selected.extra]
+    if not collisions:
+        return 'No active cross-worktree collisions'
+    lines = []
+    agents = {}
+    for p in data.get('panes', []):
+        if p.get('kind') and p.get('path'):
+            agents.setdefault(p['path'], p['pane'])
+    for col in collisions:
+        lines.append((f"⚡ {col['repo']}  {' ↔ '.join(col.get('branches', []))}", ''))
+        for zone in col.get('zones', []):
+            lines.append((f"  zone: {zone}", ''))
+        for fname in col.get('files', []):
+            lines.append((f"  file: {fname}", ''))
+        for p in col.get('paths', []):
+            pane_id = agents.get(p, '')
+            tag = f" [agent {pane_id}]" if pane_id else ''
+            lines.append((f"  worktree: {p}{tag}", pane_id))
+    pos = 0
+    while True:
+        height, width = win.getmaxyx()
+        win.erase()
+        win.addnstr(0, 0, 'COLLISION RADAR · j jump to agent · q back', max(0, width - 1), curses.A_BOLD)
+        cap = max(1, height - 3)
+        start = max(0, min(pos - cap // 2, max(0, len(lines) - cap)))
+        for idx, (text, _) in enumerate(lines[start:start + cap], start):
+            win.addnstr(1 + idx - start, 0, text, max(0, width - 1),
+                        curses.A_REVERSE if idx == pos else 0)
+        try:
+            key = win.get_wch()
+        except curses.error:
+            continue
+        if key in ('q', 'Q', '\x1b'):
+            return ''
+        if key in (curses.KEY_UP, curses.KEY_DOWN):
+            pos = max(0, min(len(lines) - 1, pos + (1 if key == curses.KEY_DOWN else -1)))
+        elif key in ('j', '\n') and lines[pos][1]:
+            run(HERDR, 'agent', 'focus', lines[pos][1])
+            return 'Focused colliding agent'
 
 
 def preserve_selection(old, new, pos):
@@ -189,7 +251,7 @@ def dashboard(win):
             stamp = current
         pos = max(0, min(pos, len(items) - 1))
         height, width = win.getmaxyx()
-        capacity = max(1, height - 7)
+        capacity = max(1, height - 8)
         top = min(max(0, pos - capacity // 2), max(0, len(items) - capacity))
         win.erase()
 
@@ -207,6 +269,8 @@ def dashboard(win):
         for repo, batch in data.get('repos', {}).items():
             age = int(time.time() - batch['at'])
             freshness.append(ops_config.repo_alias(repo, cfg) + f' {age}s' + (' stale' if age >= TTL else ''))
+        if should_banner(CACHE):
+            freshness.insert(0, 'Press B for Catch-Up Briefing')
         if view == 7 and not items and not query:
             line(4, 'No current alerts · check source freshness above')
         if data.get('fetching'):
@@ -228,8 +292,8 @@ def dashboard(win):
                 detail = '[] cycle  ' + '  '.join(links) + '  ' + detail
         line(height - 4, message or detail, colors[3])
         line(height - 3, f'{pos+1 if items else 0}/{len(items)}   /{query}' + ('▏' if editing else ''), curses.A_BOLD)
-        line(height - 2, '↑↓ PgUp/PgDn  / search  Enter jump/open  j agent  g GitHub  i issue  d inspect')
-        line(height - 1, '8 inbox  c checks/reviews  r refresh  m sync  a trend  q close', colors[1])
+        line(height - 2, '↑↓ / search  Enter jump  j agent  g PR  i issue  d stat  e editor  x collisions  B briefing')
+        line(height - 1, '8 inbox  c checks/threads  X cleanup(6)  r refresh  a trend  q close', colors[1])
         try:
             key = win.get_wch()
         except curses.error:
@@ -262,8 +326,38 @@ def dashboard(win):
             pos = 0
             if view in (5, 6):
                 request('inventory')
+        elif key in ('B',):
+            message = show_briefing(win, CACHE, data, navigate, inspect)
+        elif key == 'x' or (key == '\n' and selected and selected.kind == 'collision'):
+            message = show_collisions(win, data, selected if selected and selected.kind == 'collision' else None)
         elif key == 'c' and selected and selected.prs:
             message = inspect(win, data, selected.repo, selected.prs[target % len(selected.prs)])
+        elif key == 'e':
+            if not selected or not selected.path:
+                message = 'Selected row has no local checkout path'
+                continue
+            try:
+                subprocess.run(['bash', str(EDITOR_ACTION), selected.path], capture_output=True, timeout=5)
+                message = f'Opened {selected.path} in editor'
+            except (OSError, subprocess.SubprocessError) as exc:
+                message = f'Editor launch failed: {exc}'
+        elif key == 'X' and view == 6 and selected and selected.path:
+            tree = data.get('trees', {}).get(selected.path, {})
+            repo_cfg = ops_config.repo_map(cfg).get(selected.repo, {})
+            repo_root = repo_cfg.get('local_path', '')
+            ok, reason = check_cleanup_eligible(selected.path, tree, repo_root, repo_cfg.get('default_branch', ''))
+            if not ok:
+                message = f'Cleanup refused: {reason}'
+                continue
+            if confirm(win, f"Remove clean merged worktree {selected.path} (branch {tree.get('branch') or 'detached'})?"):
+                try:
+                    res = cleanup_worktree(selected.path, tree, repo_root, repo_cfg.get('default_branch', ''))
+                    request('inventory')
+                    message = f"Removed {res['removed']}" + (' (branch deleted)' if res['branch_deleted'] else '')
+                except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                    message = f'Cleanup failed: {exc}'
+            else:
+                message = 'Cancelled'
         elif key in ('r', 'R', 'm', 'M'):
             request('refresh')
             message = 'Refresh requested'

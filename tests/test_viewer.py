@@ -51,3 +51,23 @@ class ViewerTests(unittest.TestCase):
                 output = subprocess.check_output(['/bin/bash', handler, url], env=env, text=True)
                 expected = socket or home + '/.config/herdr/sessions/test/herdr.sock'
                 self.assertEqual(output.strip(), f'herdr-plugin open {expected} w1:p2 {url}')
+
+    def test_open_editor_action(self):
+        handler = Path(__file__).resolve().parents[1] / 'plugins/herdr-ops/action-open-editor.sh'
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / 'editor.log'
+            fake_ed = Path(td) / 'myed'
+            fake_ed.write_text(f'#!/bin/sh\necho "$1" > "{log}"\n')
+            fake_ed.chmod(0o755)
+            target = Path(td) / 'proj'
+            target.mkdir()
+            env = {
+                'HOME': td,
+                'HERDR_EDITOR': 'myed',
+                'HERDR_BIN_PATH': '/bin/true',
+                'PATH': f'{td}:/usr/bin:/bin',
+            }
+            res = subprocess.run(['bash', handler, str(target)], env=env)
+            self.assertEqual(res.returncode, 0)
+            missing = subprocess.run(['bash', handler, str(target / 'nope')], env=env)
+            self.assertNotEqual(missing.returncode, 0)

@@ -141,7 +141,7 @@ def inventory(cfg=None):
     return trees
 
 
-def inspect_tree(path, tree):
+def inspect_tree(path, tree, max_touched=500, configured_default=''):
     try:
         lines = run('git', '--no-optional-locks', '-C', path, 'status',
                     '--porcelain=v2', '--branch', timeout=8).splitlines()
@@ -151,17 +151,47 @@ def inspect_tree(path, tree):
         # Bound metadata reads even during a large code generation run.
         changed = [s for s in lines if not s.startswith('# ')]
         latest = 0
-        for line in changed[:100]:
+        touched = set()
+        for line in changed[:max_touched]:
             fields = {'1': 8, '2': 9, 'u': 10, '?': 1}.get(line[:1])
             if not fields:
                 continue
             name = line.split(' ', fields)[-1].split('\t')[0]
-            try:
-                latest = max(latest, os.lstat(os.path.join(path, name)).st_mtime_ns)
-            except OSError:
-                pass
-        tree.update(branch='' if branch == '(detached)' else branch,
-                    sha=headers['branch.oid'], dirty=len(changed), edited=latest)
+            touched.add(name)
+            if len(touched) <= 100:
+                try:
+                    latest = max(latest, os.lstat(os.path.join(path, name)).st_mtime_ns)
+                except OSError:
+                    pass
+        base = default_branch(path, configured_default)
+        clean_branch = '' if branch == '(detached)' else branch
+        # Collect branch-level committed files ahead of merge-base (skip clean default branch).
+        if len(touched) < max_touched and (clean_branch != base or changed):
+            base_ref = ''
+            if base:
+                for candidate in (f'refs/remotes/origin/{base}', f'refs/heads/{base}'):
+                    try:
+                        run('git', '--no-optional-locks', '-C', path, 'rev-parse', '--verify', candidate, timeout=3)
+                        base_ref = candidate
+                        break
+                    except (OSError, subprocess.SubprocessError):
+                        continue
+            if base_ref:
+                try:
+                    mb = run('git', '--no-optional-locks', '-C', path, 'merge-base', base_ref, 'HEAD', timeout=4)
+                    if mb:
+                        diff_out = run('git', '--no-optional-locks', '-C', path, 'diff', '--name-only',
+                                       f'{mb}...HEAD', timeout=5)
+                        for fname in diff_out.splitlines():
+                            if fname:
+                                touched.add(fname)
+                            if len(touched) >= max_touched:
+                                break
+                except (OSError, subprocess.SubprocessError):
+                    pass
+        ordered = sorted(touched)[:max_touched]
+        tree.update(branch=clean_branch, sha=headers['branch.oid'], dirty=len(changed),
+                    edited=latest, touched=ordered, touched_count=len(ordered))
     except (OSError, subprocess.SubprocessError, KeyError):
         tree['dirty'] = None
     return tree

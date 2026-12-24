@@ -64,6 +64,28 @@ title = "Preview GitHub issue/PR"
 contexts = ["pane", "workspace"]
 command = ["bash", "action-preview-link.sh"]
 
+[[actions]]
+id = "open-in-editor"
+title = "Open worktree in editor"
+contexts = ["pane", "workspace"]
+command = ["bash", "action-open-editor.sh"]
+
+[[panes]]
+id = "abtop"
+title = "abtop"
+placement = "popup"
+width = "88%"
+height = "84%"
+command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/popup-abtop.sh\""]
+
+[[panes]]
+id = "briefing"
+title = "Catch-Up Briefing"
+placement = "popup"
+width = "86%"
+height = "80%"
+command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/popup-briefing.sh\""]
+
 [[panes]]
 id = "status"
 title = "Live Status"

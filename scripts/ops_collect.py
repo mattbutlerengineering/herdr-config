@@ -8,7 +8,9 @@ import subprocess
 import sys
 import time
 
+from ops_abtop import attach_telemetry, poll_abtop
 from ops_attention import DEFAULTS, WAITING, settings, track, transitions
+from ops_briefing import record_transitions
 import ops_config
 from ops_data import (CONFIG, HERDR, TTL, badge, correlate, external_paths, github,
                       inspect_tree, inventory, priority, read, run)
@@ -40,12 +42,15 @@ def summary(data, cfg=None):
     batches = data.get('repos', {})
     agents = [a for a in data.get('panes', []) if a['kind']]
     waiting = sum(a['state'] in WAITING for a in agents)
+    collisions = len(data.get('collisions', []))
     prs = [pr for b in batches.values() for pr in b['prs']]
     failed = sum(pr['ci'] in ('ERROR', 'FAILURE') for pr in prs)
     ready = sum(i['ready'] for b in batches.values() for i in b['issues'])
     repo_keys = [r['key'] for r in cfg.get('repos', [])]
     stale = bool(repo_keys) and any(time.time() - batches.get(r, {}).get('at', 0) >= TTL for r in repo_keys)
     prefix = f'{len(agents)} agents · {waiting} waiting'
+    if collisions:
+        prefix += f' · ⚡{collisions}'
     if time.time() - data.get('at', 0) > 30:
         prefix = 'agents offline'
     if not repo_keys:
@@ -61,6 +66,9 @@ def tokens(row, tree, batch, cfg=None):
     dirty = tree.get('dirty')
     local = 'dirty ' + str(dirty) if dirty else ('clean' if dirty == 0 else '')
     stage = row['state'] or ('detached' if not tree['branch'] else 'wt')
+    if tree.get('collisions'):
+        count = sum(c['count'] for c in tree['collisions'])
+        return stage, f'⚡ overlap ({count})'
     if time.time() - batch.get('at', 0) >= TTL:
         return stage, local
     prs = [p for p in batch['prs'] if p['number'] in tree['prs']]
@@ -96,7 +104,14 @@ def report(data, previous, cfg=None):
         tree = data['trees'].get(row.get('path'), {})
         batch = data['repos'].get(tree.get('repo'), {})
         values = tokens(row, tree, batch, cfg)
-        activity = (row['phase'] + ' · ' + row['duration']) if row.get('phase') else ''
+        activity_parts = []
+        if tree.get('collisions'):
+            activity_parts.append(f"⚡ overlap ({sum(c['count'] for c in tree['collisions'])})")
+        if row.get('phase'):
+            activity_parts.append(row['phase'] + ' · ' + row['duration'])
+        if row.get('ctx_pct') is not None:
+            activity_parts.append(f"ctx {int(round(row['ctx_pct']))}%")
+        activity = ' · '.join(activity_parts)
         title = ''.join(c if c.isprintable() else ' ' for c in row.get('task', ''))
         values += (title[:75], activity)
         last, when = previous.get(wid, (None, 0))
@@ -156,6 +171,7 @@ def serve():
     trees, previous, tasks, errors = {}, {}, {}, set()
     refresh = scan = failures = 0
     external = set()
+    abtop_sessions = []
     scans = {}
     with ThreadPoolExecutor(max_workers=3) as pool, ThreadPoolExecutor(max_workers=3) as local:
         while True:
@@ -165,6 +181,7 @@ def serve():
             else:
                 errors.discard('ops-config.json')
             repo_keys = [r['key'] for r in cfg.get('repos', [])]
+            repo_lookup = ops_config.repo_map(cfg)
             manual = consume('refresh')
             registry = consume('inventory') or manual
             if manual:
@@ -203,24 +220,28 @@ def serve():
                         trees[path].update(task.result())
             if registry or time.monotonic() >= scan:
                 external = external_paths(trees)
+                abtop_sessions = poll_abtop()
                 correlate(snap, trees, batches, links, external)
                 for path, tree in trees.items():
                     if tree['active'] and path not in scans:
-                        scans[path] = local.submit(inspect_tree, path, {})
+                        default_br = repo_lookup.get(tree['repo'], {}).get('default_branch', '')
+                        scans[path] = local.submit(inspect_tree, path, {}, 500, default_br)
                 scan = time.monotonic() + 20
             panes = correlate(snap, trees, batches, links, external)
-            data = dict(at=time.time(), repos=batches, panes=panes, trees=trees,
-                        workspaces={w['workspace_id']: w.get('label') for w in snap['workspaces']},
-                        fetching=list(tasks))
             try:
                 options = settings()
                 errors.discard('ops-settings.json')
             except (OSError, ValueError):
                 options = dict(DEFAULTS, notifications=False)
                 errors.add('ops-settings.json')
+            telemetry_meta = attach_telemetry(panes, trees, abtop_sessions, options.get('context_warn_pct', 80))
+            data = dict(at=time.time(), repos=batches, panes=panes, trees=trees,
+                        workspaces={w['workspace_id']: w.get('label') for w in snap['workspaces']},
+                        fetching=list(tasks), port_collisions=telemetry_meta['port_collisions'])
             data['errors'] = sorted(errors)
             track(data, prior, options)
             notices = transitions(data, prior, options)
+            record_transitions(CACHE, data, prior)
             prior = data
             tmp = STATE.with_suffix('.tmp')
             tmp.write_text(json.dumps(data))
