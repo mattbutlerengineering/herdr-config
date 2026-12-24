@@ -12,10 +12,10 @@ major=$(printf '%s' "$version" | cut -d. -f1)
 minor=$(printf '%s' "$version" | cut -d. -f2)
 
 render_config() {
-  local src="$REPO_DIR/config.toml"
   local out="$1"
-  local v9="$REPO_DIR/config.v0.9.toml"
   local force_v9="${2:-0}"
+  local src="${3:-$REPO_DIR/config.toml}"
+  local v9="$REPO_DIR/config.v0.9.toml"
   python3 - "$src" "$out" "$v9" "$HOME" "$major" "$minor" "$force_v9" <<'PY'
 import pathlib, re, sys
 
@@ -23,12 +23,29 @@ src, out, v9, home, major, minor, force_v9 = sys.argv[1:]
 text = pathlib.Path(src).read_text(encoding='utf-8').replace('$HOME', home)
 is_v9 = force_v9 == '1' or (int(major or 0), int(minor or 0)) >= (0, 9)
 
+def strip_keys_in_section(base, header, keys):
+    pat = re.compile(rf'(^\[{re.escape(header)}\]\n)(.*?)(?=^\[|\Z)', re.M | re.S)
+    m = pat.search(base)
+    if not m or not keys:
+        return base
+    key_pats = [re.compile(rf'^\s*{re.escape(k)}\s*=') for k in keys]
+    kept = [ln for ln in m.group(2).splitlines() if not any(p.match(ln) for p in key_pats)]
+    body = '\n'.join(kept).rstrip() + '\n\n'
+    return base[:m.start(2)] + body + base[m.end(2):]
+
 def merge_section(base, header, additions):
+    lines = [ln for ln in additions.splitlines() if ln.strip() and not ln.strip().startswith('#')]
+    keys = []
+    for ln in lines:
+        km = re.match(r'^\s*([A-Za-z0-9_.-]+)\s*=', ln)
+        if km:
+            keys.append(km.group(1))
+    base = strip_keys_in_section(base, header, keys)
     pat = re.compile(rf'(^\[{re.escape(header)}\]\n.*?)(?=^\[|\Z)', re.M | re.S)
     m = pat.search(base)
     if not m:
-        return base.rstrip() + f'\n\n[{header}]\n' + additions.strip() + '\n'
-    block = m.group(1).rstrip() + '\n' + additions.strip() + '\n\n'
+        return base.rstrip() + f'\n\n[{header}]\n' + '\n'.join(lines).strip() + '\n'
+    block = m.group(1).rstrip() + '\n' + '\n'.join(lines).strip() + '\n\n'
     return base[:m.start(1)] + block + base[m.end(1):]
 
 def replace_section_body(base, header, new_body):
@@ -39,6 +56,8 @@ def replace_section_body(base, header, new_body):
     return base[:m.start(2)] + new_body.strip() + '\n\n' + base[m.end(2):]
 
 if is_v9 and pathlib.Path(v9).is_file():
+    # Herdr 0.9+ moved kitty_graphics from [experimental] to [terminal].
+    text = strip_keys_in_section(text, 'experimental', ['kitty_graphics'])
     overlay = pathlib.Path(v9).read_text(encoding='utf-8')
     sections = {}
     current = None
@@ -65,8 +84,9 @@ PY
 if [[ "${1:-}" == "--render-only" ]]; then
   out="${2:-$REPO_DIR/cache/config.rendered.toml}"
   force="${3:-0}"
+  src="${4:-$REPO_DIR/config.toml}"
   mkdir -p "$(dirname "$out")"
-  render_config "$out" "$force"
+  render_config "$out" "$force" "$src"
   echo "Rendered config to $out"
   exit 0
 fi

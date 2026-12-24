@@ -1,6 +1,9 @@
 # Herdr >= 0.9.0 additive overlay — merged into config.toml automatically by ./install.sh
 # Keeps config.toml strictly compatible with Herdr 0.8.x while staging v0.9.5+ features.
 
+[terminal]
+kitty_graphics = true
+
 [session]
 startup_per_agent_delay_ms = 100
 
