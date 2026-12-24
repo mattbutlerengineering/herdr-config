@@ -128,6 +128,17 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(ui.rows(data, 4, '#4999', CFG)), 1)
         self.assertEqual(len(ui.rows(data, 2, 'task', CFG)), 5000)
 
+    def test_ignores_unconfigured_stale_repo_keys(self):
+        ghost = dict(prs=[dict(self.pr, number=99, ci='FAILURE')], at=time.time() - 5000, issues=[], recent=[])
+        data = {
+            'at': time.time(),
+            'panes': [],
+            'repos': {'acme/docs': self.batch, 'acme/app': dict(prs=[], issues=[], recent=[], at=time.time()), 'docs': ghost},
+        }
+        self.assertEqual(collector.summary(data, CFG), '0 agents · 0 waiting · 1 PRs · 0 failing · 0 ready')
+        pr_rows = ui.rows(data, 3, '', CFG)
+        self.assertEqual([(r.repo, r.prs) for r in pr_rows], [('acme/docs', (12,))])
+
 
 if __name__ == '__main__':
     unittest.main()

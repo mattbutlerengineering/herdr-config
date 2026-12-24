@@ -115,7 +115,10 @@ def rows(data, view, query, cfg=None):
             if prs or issues:
                 label += ' · ' + ' → '.join(filter(None, (refs(issues), refs(prs))))
             result.append(Row(group, label.strip(), repo, path, pane.get('pane') or agents.get(path, ''), prs, issues))
+    allowed_repos = {r['key'] for r in cfg.get('repos', [])}
     for repo, batch in data.get('repos', {}).items():
+        if allowed_repos and repo not in allowed_repos:
+            continue
         short = ops_config.repo_alias(repo, cfg)
         if view in (0, 3, 4, 7):
             for pr in batch['prs']:
@@ -269,7 +272,10 @@ def dashboard(win):
         line(0, f'{title}   ' + summary(data, cfg), colors[1] | curses.A_BOLD)
         line(1, '  '.join(f'{i+1} ' + (f'[{v}]' if i == view else v) for i, v in enumerate(VIEWS)), colors[3])
         freshness = []
+        allowed_repos = {r['key'] for r in cfg.get('repos', [])}
         for repo, batch in data.get('repos', {}).items():
+            if allowed_repos and repo not in allowed_repos:
+                continue
             age = int(time.time() - batch['at'])
             freshness.append(ops_config.repo_alias(repo, cfg) + f' {age}s' + (' stale' if age >= TTL else ''))
         if should_banner(CACHE):

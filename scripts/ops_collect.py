@@ -40,13 +40,15 @@ def request(event=''):
 def summary(data, cfg=None):
     cfg = cfg if cfg is not None else ops_config.load_safe()[0]
     batches = data.get('repos', {})
+    repo_keys = [r['key'] for r in cfg.get('repos', [])]
+    allowed = set(repo_keys)
+    active_batches = {k: v for k, v in batches.items() if k in allowed} if allowed else batches
     agents = [a for a in data.get('panes', []) if a['kind']]
     waiting = sum(a['state'] in WAITING for a in agents)
     collisions = len(data.get('collisions', []))
-    prs = [pr for b in batches.values() for pr in b['prs']]
+    prs = [pr for b in active_batches.values() for pr in b['prs']]
     failed = sum(pr['ci'] in ('ERROR', 'FAILURE') for pr in prs)
-    ready = sum(i['ready'] for b in batches.values() for i in b['issues'])
-    repo_keys = [r['key'] for r in cfg.get('repos', [])]
+    ready = sum(i['ready'] for b in active_batches.values() for i in b['issues'])
     stale = bool(repo_keys) and any(time.time() - batches.get(r, {}).get('at', 0) >= TTL for r in repo_keys)
     prefix = f'{len(agents)} agents · {waiting} waiting'
     if collisions:
@@ -181,6 +183,11 @@ def serve():
             else:
                 errors.discard('ops-config.json')
             repo_keys = [r['key'] for r in cfg.get('repos', [])]
+            allowed = set(repo_keys)
+            for old_key in list(batches):
+                if old_key not in allowed:
+                    del batches[old_key]
+                    errors.discard(old_key)
             repo_lookup = ops_config.repo_map(cfg)
             manual = consume('refresh')
             registry = consume('inventory') or manual
