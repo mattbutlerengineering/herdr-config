@@ -27,9 +27,17 @@ DEFAULTS = dict(
     quiet_end=8,
     notifications=True,
     context_warn_pct=80,
+    keep_awake='agent',
+    keep_awake_linger_seconds=30,
+    cache_ttl_seconds=300,
+    cache_warn_seconds=60,
+    push_url='',
+    push_headers={},
+    push_events=[],
     exclusive_zones=list(DEFAULT_ZONES),
     reviewer_map=dict(DEFAULT_REVIEWER_MAP),
 )
+KEEP_AWAKE_MODES = ('agent', 'always', 'off')
 
 
 def settings():
@@ -51,7 +59,26 @@ def settings():
                     isinstance(k, str) and isinstance(v, str) and v for k, v in value.items()):
                 raise ValueError()
             continue
+        if key == 'push_headers':
+            if not isinstance(value, dict) or not all(
+                    isinstance(k, str) and k and isinstance(v, str)
+                    and '\r' not in k and '\n' not in k
+                    and '\r' not in v and '\n' not in v
+                    for k, v in value.items()):
+                raise ValueError()
+            continue
+        if key == 'push_events':
+            if not isinstance(value, list) or not all(isinstance(e, str) and e for e in value):
+                raise ValueError()
+            continue
         if type(value) is not type(DEFAULTS[key]):
+            raise ValueError()
+        if key == 'keep_awake' and value not in KEEP_AWAKE_MODES:
+            raise ValueError()
+        if key == 'push_url' and value:
+            if not value.startswith(('http://', 'https://')) or any(ch.isspace() or ord(ch) < 32 for ch in value):
+                raise ValueError()
+        if key in ('keep_awake_linger_seconds', 'cache_ttl_seconds', 'cache_warn_seconds') and value < 0:
             raise ValueError()
         if key.startswith('quiet') and not 0 <= value <= 23:
             raise ValueError()
@@ -69,6 +96,13 @@ def age(seconds):
     if minutes < 60:
         return f'{minutes}m'
     return f'{minutes // 60}h{minutes % 60:02}'
+
+
+def format_ttl(seconds):
+    secs = max(0, int(seconds))
+    if secs >= 60:
+        return f'{secs // 60}m{secs % 60:02d}s'
+    return f'{secs}s'
 
 
 def pr_status(pr):
@@ -194,6 +228,21 @@ def track(data, previous, options):
         pane['phase'] = phase
         pane['duration'] = age(now - pane['since'])
         pane['quiet'] = age(inactive)
+        cache_ref = now if state == 'working' else last.get('cache_ref_at')
+        pane['cache_ref_at'] = cache_ref
+        cache_ttl = options.get('cache_ttl_seconds', 300)
+        cache_warn = options.get('cache_warn_seconds', 60)
+        if cache_ttl > 0 and state != 'working' and cache_ref:
+            remaining = int(cache_ttl - (now - cache_ref))
+            if remaining > 0:
+                pane['cache_remaining'] = remaining
+                pane['cache_expiring'] = remaining <= cache_warn
+            else:
+                pane['cache_remaining'] = None
+                pane['cache_expiring'] = False
+        else:
+            pane['cache_remaining'] = None
+            pane['cache_expiring'] = False
     detect_collisions(data, options)
 
 

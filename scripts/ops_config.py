@@ -65,6 +65,12 @@ def _validate_repo(entry, index):
     patterns = entry.get('worktree_patterns', [])
     if not isinstance(patterns, list) or not all(isinstance(p, str) and p for p in patterns):
         raise ValueError(f'repos[{index}].worktree_patterns must be a list of non-empty strings')
+    worktree_copy = entry.get('worktree_copy', [])
+    if not isinstance(worktree_copy, list) or not all(isinstance(p, str) and p for p in worktree_copy):
+        raise ValueError(f'repos[{index}].worktree_copy must be a list of non-empty strings')
+    worktree_cow_seed = entry.get('worktree_cow_seed', [])
+    if not isinstance(worktree_cow_seed, list) or not all(isinstance(p, str) and p for p in worktree_cow_seed):
+        raise ValueError(f'repos[{index}].worktree_cow_seed must be a list of non-empty strings')
     return {
         'owner': owner,
         'name': name,
@@ -75,6 +81,8 @@ def _validate_repo(entry, index):
         'bootstrap_cmd': bootstrap_cmd,
         'precheck_cmd': precheck_cmd,
         'worktree_patterns': patterns,
+        'worktree_copy': worktree_copy,
+        'worktree_cow_seed': worktree_cow_seed,
     }
 
 

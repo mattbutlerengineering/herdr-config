@@ -4,14 +4,18 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import threading
 import time
+import urllib.request
 
 from ops_abtop import attach_telemetry, poll_abtop
-from ops_attention import DEFAULTS, WAITING, settings, track, transitions
+from ops_attention import DEFAULTS, WAITING, format_ttl, settings, track, transitions
 from ops_briefing import record_transitions
 import ops_config
+import ops_core
 from ops_data import (CONFIG, HERDR, TTL, badge, correlate, external_paths, github,
                       inspect_tree, inventory, priority, read, run)
 
@@ -102,6 +106,8 @@ def report(data, previous, cfg=None):
                                                    r['focused']), reverse=True):
         chosen.setdefault(row['ws'], row)
     for wid in data['workspaces']:
+        if str(wid).startswith('hc:'):
+            continue
         row = chosen.get(wid, {})
         tree = data['trees'].get(row.get('path'), {})
         batch = data['repos'].get(tree.get('repo'), {})
@@ -113,6 +119,8 @@ def report(data, previous, cfg=None):
             activity_parts.append(row['phase'] + ' · ' + row['duration'])
         if row.get('ctx_pct') is not None:
             activity_parts.append(f"ctx {int(round(row['ctx_pct']))}%")
+        if row.get('cache_remaining'):
+            activity_parts.append(f"cache {format_ttl(row['cache_remaining'])}")
         activity = ' · '.join(activity_parts)
         title = ''.join(c if c.isprintable() else ' ' for c in row.get('task', ''))
         values += (title[:75], activity)
@@ -167,6 +175,119 @@ def publish_results(batches, tasks, errors):
                 errors.add(repo)
 
 
+class KeepAwake:
+    """Manage a single PID-bound OS sleep inhibitor while agents are working."""
+
+    def __init__(self, platform=None, which_fn=shutil.which, popen_fn=subprocess.Popen, pid=None):
+        self.platform = sys.platform if platform is None else platform
+        self.which_fn = which_fn
+        self.popen_fn = popen_fn
+        self.pid = os.getpid() if pid is None else pid
+        self.proc = None
+        self.last_active = None
+
+    def _command(self):
+        if self.platform == 'darwin' and self.which_fn('caffeinate'):
+            return ['caffeinate', '-i', '-w', str(self.pid)]
+        if self.platform.startswith('linux') and self.which_fn('systemd-inhibit'):
+            return ['systemd-inhibit', '--what=idle', '--who=herdr-ops',
+                    '--why=Herdr agents working', 'sleep', 'infinity']
+        return None
+
+    @property
+    def active(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def start(self):
+        if self.active:
+            return True
+        cmd = self._command()
+        if not cmd:
+            return False
+        try:
+            self.proc = self.popen_fn(
+                cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            return True
+        except OSError:
+            self.proc = None
+            return False
+
+    def stop(self):
+        if self.proc is None:
+            return
+        proc, self.proc = self.proc, None
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=2)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    def update(self, working_count, mode='agent', linger_seconds=30, now=None):
+        now = time.monotonic() if now is None else now
+        if mode == 'off':
+            self.last_active = None
+            self.stop()
+            return False
+        if mode == 'always':
+            self.start()
+            return self.active
+        if working_count > 0:
+            self.last_active = now
+            self.start()
+            return self.active
+        if self.active and (self.last_active is None or now - self.last_active >= linger_seconds):
+            self.stop()
+        return self.active
+
+
+def filter_push_notices(notices, allowlist):
+    if not allowlist:
+        return list(notices)
+    allowed = set(allowlist)
+    selected = []
+    for notice in notices:
+        phase = notice.rsplit(' · ', 1)[-1] if ' · ' in notice else notice
+        if phase in allowed:
+            selected.append(notice)
+    return selected
+
+
+def send_push(title, notices, options, urlopen_fn=urllib.request.urlopen, async_send=True):
+    """Send metadata-only transition notices to an opt-in ntfy/webhook URL."""
+    url = (options or {}).get('push_url') or ''
+    if not url or not notices:
+        return False
+    selected = filter_push_notices(notices, options.get('push_events') or [])
+    if not selected:
+        return False
+    body = ' · '.join(selected[:4])
+    if len(selected) > 4:
+        body += f' +{len(selected) - 4} more'
+    headers = {'Content-Type': 'text/plain; charset=utf-8', 'Title': title}
+    for k, v in (options.get('push_headers') or {}).items():
+        headers[k] = v
+
+    def _deliver():
+        try:
+            req = urllib.request.Request(url, data=body.encode('utf-8'), headers=headers, method='POST')
+            with urlopen_fn(req, timeout=3):
+                pass
+        except (OSError, ValueError):
+            pass
+
+    if async_send:
+        threading.Thread(target=_deliver, daemon=True).start()
+    else:
+        _deliver()
+    return True
+
+
 def serve():
     prior = read(STATE, {})
     batches = prior.get('repos', {})
@@ -175,100 +296,131 @@ def serve():
     external = set()
     abtop_sessions = []
     scans = {}
-    with ThreadPoolExecutor(max_workers=3) as pool, ThreadPoolExecutor(max_workers=3) as local:
-        while True:
-            cfg, cfg_err = ops_config.load_safe()
-            if cfg_err:
-                errors.add('ops-config.json')
-            else:
-                errors.discard('ops-config.json')
-            repo_keys = [r['key'] for r in cfg.get('repos', [])]
-            allowed = set(repo_keys)
-            for old_key in list(batches):
-                if old_key not in allowed:
-                    del batches[old_key]
-                    errors.discard(old_key)
-            repo_lookup = ops_config.repo_map(cfg)
-            manual = consume('refresh')
-            registry = consume('inventory') or manual
-            if manual:
-                previous.clear()
-            publish_results(batches, tasks, errors)
-            if manual or time.monotonic() >= refresh:
-                for repo in repo_keys:
-                    if repo not in tasks:
-                        tasks[repo] = pool.submit(github, repo)
-                refresh = time.monotonic() + 90
-            try:
-                snap = json.loads(run(HERDR, 'api', 'snapshot'))['result']['snapshot']
+    inhibitor = KeepAwake()
+    try:
+        with ThreadPoolExecutor(max_workers=3) as pool, ThreadPoolExecutor(max_workers=3) as local:
+            while True:
+                cfg, cfg_err = ops_config.load_safe()
+                if cfg_err:
+                    errors.add('ops-config.json')
+                else:
+                    errors.discard('ops-config.json')
+                repo_keys = [r['key'] for r in cfg.get('repos', [])]
+                allowed = set(repo_keys)
+                for old_key in list(batches):
+                    if old_key not in allowed:
+                        del batches[old_key]
+                        errors.discard(old_key)
+                repo_lookup = ops_config.repo_map(cfg)
+                manual = consume('refresh')
+                registry = consume('inventory') or manual
+                if manual:
+                    previous.clear()
+                publish_results(batches, tasks, errors)
+                if manual or time.monotonic() >= refresh:
+                    for repo in repo_keys:
+                        if repo not in tasks:
+                            tasks[repo] = pool.submit(github, repo)
+                    refresh = time.monotonic() + 90
+                snap = None
+                try:
+                    snap = json.loads(run(HERDR, 'api', 'snapshot'))['result']['snapshot']
+                    v1_ok = True
+                except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+                    v1_ok = False
+                hc_raw, hc_ok = ops_core.list_terminals()
+                if not v1_ok and not hc_ok:
+                    failures += 1
+                    if failures >= 4:
+                        return
+                    time.sleep(3)
+                    continue
                 failures = 0
-            except (OSError, subprocess.SubprocessError, ValueError, KeyError):
-                failures += 1
-                if failures >= 4:
-                    return
-                time.sleep(3)
-                continue
-            if registry or not trees:
+                if snap is None:
+                    snap = {'agents': [], 'panes': [], 'workspaces': []}
+                if registry or not trees:
+                    try:
+                        trees = inventory(cfg)
+                        errors.discard('inventory')
+                    except (OSError, subprocess.SubprocessError):
+                        errors.add('inventory')
                 try:
-                    trees = inventory(cfg)
-                    errors.discard('inventory')
-                except (OSError, subprocess.SubprocessError):
-                    errors.add('inventory')
-            try:
-                links = overrides()
-                errors.discard('ops-links.json')
-            except ValueError:
-                links = {}
-                errors.add('ops-links.json')
-            for path, task in list(scans.items()):
-                if task.done():
-                    del scans[path]
-                    if path in trees:
-                        trees[path].update(task.result())
-            if registry or time.monotonic() >= scan:
-                external = external_paths(trees)
-                abtop_sessions = poll_abtop()
-                correlate(snap, trees, batches, links, external)
-                for path, tree in trees.items():
-                    if tree['active'] and path not in scans:
-                        default_br = repo_lookup.get(tree['repo'], {}).get('default_branch', '')
-                        scans[path] = local.submit(inspect_tree, path, {}, 500, default_br)
-                scan = time.monotonic() + 20
-            panes = correlate(snap, trees, batches, links, external)
-            try:
-                options = settings()
-                errors.discard('ops-settings.json')
-            except (OSError, ValueError):
-                options = dict(DEFAULTS, notifications=False)
-                errors.add('ops-settings.json')
-            telemetry_meta = attach_telemetry(panes, trees, abtop_sessions, options.get('context_warn_pct', 80))
-            data = dict(at=time.time(), repos=batches, panes=panes, trees=trees,
-                        workspaces={w['workspace_id']: w.get('label') for w in snap['workspaces']},
-                        fetching=list(tasks), port_collisions=telemetry_meta['port_collisions'])
-            data['errors'] = sorted(errors)
-            track(data, prior, options)
-            notices = transitions(data, prior, options)
-            record_transitions(CACHE, data, prior)
-            prior = data
-            tmp = STATE.with_suffix('.tmp')
-            tmp.write_text(json.dumps(data))
-            tmp.replace(STATE)
-            report(data, previous, cfg)
-            if notices:
-                body = ' · '.join(notices[:2])
-                if len(notices) > 2:
-                    body += f' +{len(notices)-2} more'
+                    links = overrides()
+                    errors.discard('ops-links.json')
+                except ValueError:
+                    links = {}
+                    errors.add('ops-links.json')
+                for path, task in list(scans.items()):
+                    if task.done():
+                        del scans[path]
+                        if path in trees:
+                            trees[path].update(task.result())
+                if registry or time.monotonic() >= scan:
+                    external = external_paths(trees)
+                    abtop_sessions = poll_abtop()
+                    correlate(snap, trees, batches, links, external)
+                    hc_preview = ops_core.normalize_terminals(hc_raw, trees)
+                    for hp in hc_preview:
+                        if hp['path'] in trees:
+                            trees[hp['path']]['active'] = True
+                    for path, tree in trees.items():
+                        if tree['active'] and path not in scans:
+                            default_br = repo_lookup.get(tree['repo'], {}).get('default_branch', '')
+                            scans[path] = local.submit(inspect_tree, path, {}, 500, default_br)
+                    scan = time.monotonic() + 20
+                v1_panes = correlate(snap, trees, batches, links, external)
+                hc_panes = ops_core.normalize_terminals(hc_raw, trees)
+                panes = ops_core.merge_panes(v1_panes, hc_panes, trees)
                 try:
-                    run(HERDR, 'notification', 'show', cfg.get('ops_title', 'Herdr Ops'), '--body', body,
-                        '--sound', 'none', timeout=2)
-                except (OSError, subprocess.SubprocessError):
-                    print('Notification unavailable', flush=True)
-            for _ in range(10):
-                if any(task.done() for task in (*tasks.values(), *scans.values())):
-                    break
-                if any((CACHE / flag).exists() for flag in ('refresh', 'inventory')):
-                    break
-                time.sleep(.5)
+                    options = settings()
+                    errors.discard('ops-settings.json')
+                except (OSError, ValueError):
+                    options = dict(DEFAULTS, notifications=False, push_url='')
+                    errors.add('ops-settings.json')
+                working_count = sum(1 for p in panes if p.get('kind') and p.get('state') == 'working')
+                keep_awake_active = inhibitor.update(
+                    working_count,
+                    mode=options.get('keep_awake', 'agent'),
+                    linger_seconds=options.get('keep_awake_linger_seconds', 30),
+                )
+                telemetry_meta = attach_telemetry(panes, trees, abtop_sessions, options.get('context_warn_pct', 80))
+                workspaces = {w['workspace_id']: w.get('label') for w in snap['workspaces']}
+                for hp in hc_panes:
+                    workspaces.setdefault(hp['ws'], hp['ws'])
+                data = dict(at=time.time(), repos=batches, panes=panes, trees=trees,
+                            workspaces=workspaces,
+                            fetching=list(tasks), port_collisions=telemetry_meta['port_collisions'],
+                            keep_awake_active=keep_awake_active)
+                data['errors'] = sorted(errors)
+                track(data, prior, options)
+                notices = transitions(data, prior, options)
+                record_transitions(CACHE, data, prior)
+                prior = data
+                tmp = STATE.with_suffix('.tmp')
+                tmp.write_text(json.dumps(data))
+                tmp.replace(STATE)
+                if v1_ok:
+                    report(data, previous, cfg)
+                if notices:
+                    title = cfg.get('ops_title', 'Herdr Ops')
+                    body = ' · '.join(notices[:2])
+                    if len(notices) > 2:
+                        body += f' +{len(notices)-2} more'
+                    if v1_ok:
+                        try:
+                            run(HERDR, 'notification', 'show', title, '--body', body,
+                                '--sound', 'none', timeout=2)
+                        except (OSError, subprocess.SubprocessError):
+                            print('Notification unavailable', flush=True)
+                    send_push(title, notices, options)
+                for _ in range(10):
+                    if any(task.done() for task in (*tasks.values(), *scans.values())):
+                        break
+                    if any((CACHE / flag).exists() for flag in ('refresh', 'inventory')):
+                        break
+                    time.sleep(.5)
+    finally:
+        inhibitor.stop()
 
 
 if __name__ == '__main__':

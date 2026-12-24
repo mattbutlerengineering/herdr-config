@@ -16,7 +16,7 @@ cp ops-config.example.json ~/.config/herdr/ops-config.json
 
 `install.sh` renders `$HOME` paths, symlinks `scripts/`, `sounds/`, and `plugins/` into `~/.config/herdr`, merges `config.v0.9.toml` automatically when Herdr `>= 0.9.0` (staggered agent restore, `clear_pane`, conditional sidebar rules), validates with `herdr config check`, and links `plugins/herdr-ops`.
 
-Run `./install.sh --app` to also wire `sounds/done.mp3` and `sounds/request.mp3` into `~/.config/herdr-app/settings.json` for `Herdr.app`. Desktop App mods can reuse `scripts/ops_briefing.py --summary-json` / `--ack` and `scripts/ops_second_opinion.py --plan-json`.
+Run `./install.sh --app` to link `app/mods/` (`ops-inbox`, `ops-briefing`, `ops-github-link`), `app/AGENTS.local.md`, `app/templates/` into `~/.config/herdr-core/templates/`, and configure `sounds` + `worktrees.directory` in `~/.config/herdr-app/settings.json` for `Herdr.app` (validating mods with `herdr-app check` when installed). Run `./install.sh --core` to link only the `herdr-core` role templates. Desktop App mods reuse `scripts/ops_briefing.py --summary-json` / `--ack`, `scripts/ops_second_opinion.py --plan-json`, and `scripts/ops_config.py match-url`.
 
 ### Upgrading to Herdr `>= 0.9.5` & Agent Integrations
 ```bash
@@ -29,14 +29,24 @@ herdr server reload-config
 ```
 
 ### Optional Companion Tools & Community Plugins
-- **`abtop` (live context %, token burn, rate limits, open ports):** Install the prebuilt arm64 binary from `https://github.com/graykode/abtop/releases` (`cargo install abtop` does not resolve on crates.io).
+`./install.sh` prints a non-blocking status check for optional binaries (`terminal-notifier`, `abtop`, `lazygit`, `ghzinga`, `revdiff`, `hc`, `herdr-app`).
+
+#### Core & Herdr v1 (TUI)
+- **`terminal-notifier` (macOS):** `brew install terminal-notifier` — avoids `osascript` / "Script Editor" fallback for `ui.toast.delivery = "system"`.
+- **`umputun/revdiff` (`both`):** Word-diff, blame gutter, and inline diff/plan annotation. `popup-diff-review.sh` auto-delegates when installed (override via `HERDR_DIFF_TOOL=ops_diff|revdiff|auto`).
+- **`abtop`:** Prebuilt arm64 binary from `https://github.com/graykode/abtop/releases` (`cargo install abtop` does not resolve on crates.io).
 - **`lazygit`:** `brew install lazygit`
-- **`ghzinga` (in-split GitHub issue/PR viewer):** `cargo install ghzinga --locked --version 0.5.1`
-- **Vetted community plugins** (keep updated with `herdr plugin update`):
-  - `persiyanov/herdr-reviewr` (requires Herdr `>= 0.9.3`; bind `persiyanov.reviewr.toggle`)
-  - `smarzban/herdr-file-viewer` (git-aware read-only file/markdown/diff viewer)
-  - `cloudmanic/herdr-plus` (declarative TOML projects + quick actions; auto-delegated by `ops_layouts.py` / `ops_quick_actions.py` when installed)
-  - `nicosuave/memex` (full transcript search desk; `popup-memex.sh` falls back to `ops_memex.py` when absent)
+- **`ghzinga`:** `cargo install ghzinga --locked --version 0.5.1`
+- **Vetted v1 plugins** (`herdr plugin update`): `persiyanov/herdr-reviewr` (`>= 0.9.3`), `smarzban/herdr-file-viewer`, `cloudmanic/herdr-plus`, `nicosuave/memex`, `plannotator/herdr-annotate`, `rmarganti/herdr-pluck`, `kryptamine/herdr-auto-title`, `hmu332233/herdr-agent-restart`.
+
+#### Herdr v2 (`Herdr.app` + `herdr-core` / `hc`)
+- **Discovery skill:** `yigitkonur/awesome-herdr` (`skills/awesome-herdr/SKILL.md` querying `catalog.json`).
+- **Official `Ctrl+B` prefix mod:** `herdrdev/herdr-layout-examples` (`tmux-prefix`).
+- **Prompt cache & quota tracking (`agy`/`claude`/`codex`/`grok`):** `e-kotov/herdr-cache-hit`, `senna-lang/herdr-agent-usage`, `nozikov/herdr-usage-limits`.
+- **macOS ambient & mobile (`agy`-aware):** `JinJieBeWater/herdling` (menu bar for TUI + `hc`), `kosumic/whip`, `nwverse/persona`.
+- **Workbenches, HITL handoff & skill governance:** `aryrabelo/gar`, `JinJieBeWater/herdr-t3`, `stefanoginella/herdr-powertools`, `iampedii/herdr-redline`, `rabeeh-ta/herdr-git-graph`, `runkids/skillshare`.
+
+> **Security:** Community `Herdr.app` mods are unsandboxed JS with full `exec`/`fetch` access — audit `RECIPE.md` and `main.js` before installing. Skip auto-approvers and unredacted chat/web terminal relays (violates ADR 0002 / ADR 0004).
 
 ## Keybindings (`prefix` = `ctrl+b`)
 | Binding | Action |
@@ -82,10 +92,15 @@ herdr server reload-config
 | `a` | Run configured `trend_cmd` |
 | `q` / `Esc` | Close |
 
-## Notifications & Sounds
-- `[ui.toast] delivery = "system"` delivers OS notifications when Herdr is unfocused.
+## Notifications, Sounds, Keep-Awake & Cache TTL
+- `[ui.toast] delivery = "system"` delivers OS notifications when Herdr is unfocused. Install `terminal-notifier` on macOS to avoid `osascript` fallback banners.
 - Distinct chimes: `sounds/done.mp3` (finished) and `sounds/request.mp3` (needs attention).
-- Alert settings live in untracked `~/.config/herdr/ops-settings.json` (`stall_minutes`, `abandoned_minutes`, `cooldown_minutes`, `quiet_start`, `quiet_end`, `notifications`, `context_warn_pct`, `exclusive_zones`, `reviewer_map`).
+- Alert and runtime settings live in untracked `~/.config/herdr/ops-settings.json`:
+  - Attention: `stall_minutes`, `abandoned_minutes`, `cooldown_minutes`, `quiet_start`, `quiet_end`, `notifications`, `context_warn_pct`, `exclusive_zones`, `reviewer_map`.
+  - Keep-awake: `keep_awake` (`"agent"` | `"always"` | `"off"`, default `"agent"`), `keep_awake_linger_seconds` (default `30`).
+  - Prompt-cache TTL: `cache_ttl_seconds` (default `300`, `0` disables), `cache_warn_seconds` (default `60`).
+  - Opt-in metadata-only remote push (`ntfy`/webhook): `push_url` (disabled when `""`), `push_headers`, `push_events` (e.g., `["Needs input", "CI failed"]`). Sends only the same metadata-only transition strings as local toasts.
+- Fresh worktrees automatically copy declared gitignored files from `.worktreeinclude` (and optional `worktree_copy` / `worktree_cow_seed` in `ops-config.json`) before running `bootstrap_cmd`. Existing destination files are never overwritten, and path traversal / escaping symlinks are rejected.
 
 ## Verification
 ```bash

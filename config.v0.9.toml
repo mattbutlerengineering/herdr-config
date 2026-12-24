@@ -20,6 +20,7 @@ rows = [
     { contains = "Possible stall", fg = "#e2695a", bold = true },
     { contains = "overlap", fg = "#e2695a", bold = true },
     { contains = "High context", fg = "#e2695a", bold = true },
+    { contains = "cache ", fg = "#d4a030" },
     { contains = "Ready to ship", fg = "#9aaa4c" },
     { contains = "Verifying", fg = "#d4a23a" },
   ]}],

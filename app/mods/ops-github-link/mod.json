@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "title": "Herdr GitHub Links",
+  "link_handlers": [
+    {
+      "kind": "url",
+      "pattern": "^https://github\\.com/[^/]+/[^/]+/(issues|pull)/[0-9]+"
+    }
+  ]
+}

@@ -23,6 +23,7 @@
 - **FR-9 Ready-Issue Dispatch:** Guarded dispatch (`N`) creating a numbered worktree, Herdr workspace, and link-only agent prompt after `YES` confirmation.
 - **FR-10 Catch-Up Briefing:** Bounded metadata-only `events.jsonl` transition log powering a Return-to-Desk summary (`prefix+alt+r` / `B`), including transitions recorded during quiet hours.
 - **FR-11 Telemetry & Ecosystem:** Optional `abtop --json` polling (`prefix+alt+b`), `lazygit` popup (`prefix+alt+g`), declarative layouts (`prefix+alt+l`), fuzzy quick actions (`prefix+alt+k`), transcript search (`prefix+alt+h`), and open-in-editor (`prefix+alt+e`).
+- **FR-12 Hardening & Herdr v2 Bridge:** PID-bound keep-awake while agents work, metadata-only prompt-cache TTL countdown badge, opt-in metadata-only `ntfy`/webhook push respecting quiet hours/cooldowns, safe `.worktreeinclude`/CoW seeding on `worktree.created`, optional `herdr-core` (`hc`) dual-backend polling, reusable read-only `hc` role templates, and zero-network-on-render `Herdr.app` GPUI mods (`app/mods/`, `app/AGENTS.local.md`).
 
 ## 4. Safety & Security Requirements
 - **SR-1:** No raw CI logs, PR review comment bodies, or issue body text may be interpolated into prompts sent to agents.

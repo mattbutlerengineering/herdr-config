@@ -91,16 +91,65 @@ if [[ "${1:-}" == "--render-only" ]]; then
   exit 0
 fi
 
-configure_app_sounds() {
-  local app_dir="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-  local settings_file="$app_dir/settings.json"
-  if [[ ! -f "$settings_file" ]]; then
-    echo "Herdr.app settings not found at $settings_file (skipping app sound setup)."
+configure_core_templates() {
+  local core_dir="${HERDR_CORE_CONFIG_DIR:-$HOME/.config/herdr-core}"
+  local tpl_src="$REPO_DIR/app/templates"
+  if [[ ! -d "$tpl_src" ]]; then
     return 0
   fi
-  python3 - "$settings_file" "$TARGET_DIR/sounds/done.mp3" "$TARGET_DIR/sounds/request.mp3" <<'PY'
+  mkdir -p "$core_dir/templates"
+  local f base dst
+  for f in "$tpl_src"/*.md; do
+    [[ -f "$f" ]] || continue
+    base="$(basename "$f")"
+    dst="$core_dir/templates/$base"
+    if [[ ! -e "$dst" || -L "$dst" ]]; then
+      ln -sfn "$f" "$dst"
+      echo "Linked herdr-core template: $dst"
+    else
+      echo "Kept existing herdr-core template: $dst"
+    fi
+  done
+}
+
+configure_app() {
+  local app_dir="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+  local settings_file="$app_dir/settings.json"
+  mkdir -p "$app_dir/mods"
+
+  if [[ -d "$REPO_DIR/app/mods" ]]; then
+    local mod_dir name dst
+    for mod_dir in "$REPO_DIR/app/mods"/*; do
+      [[ -d "$mod_dir" ]] || continue
+      name="$(basename "$mod_dir")"
+      dst="$app_dir/mods/$name"
+      if [[ ! -e "$dst" || -L "$dst" ]]; then
+        ln -sfn "$mod_dir" "$dst"
+        echo "Linked Herdr.app mod: $dst"
+      else
+        echo "Kept existing Herdr.app mod: $dst"
+      fi
+      if command -v herdr-app >/dev/null 2>&1; then
+        HERDR_APP_HOME="$app_dir" herdr-app check "$dst" || echo "Warning: herdr-app check reported an issue for $name"
+      fi
+    done
+  fi
+
+  local agents_src="$REPO_DIR/app/AGENTS.local.md"
+  local agents_dst="$app_dir/AGENTS.local.md"
+  if [[ -f "$agents_src" ]]; then
+    if [[ ! -e "$agents_dst" || -L "$agents_dst" ]]; then
+      ln -sfn "$agents_src" "$agents_dst"
+      echo "Linked Herdr.app AGENTS.local.md: $agents_dst"
+    else
+      echo "Kept existing user AGENTS.local.md: $agents_dst"
+    fi
+  fi
+
+  if [[ -f "$settings_file" ]]; then
+    python3 - "$settings_file" "$TARGET_DIR/sounds/done.mp3" "$TARGET_DIR/sounds/request.mp3" "$HOME/.herdr/worktrees" <<'PY'
 import json, pathlib, sys
-settings_path, done_mp3, req_mp3 = sys.argv[1:4]
+settings_path, done_mp3, req_mp3, wt_dir = sys.argv[1:5]
 p = pathlib.Path(settings_path)
 data = json.loads(p.read_text(encoding='utf-8'))
 sounds = dict(data.get('sounds') or {})
@@ -108,15 +157,53 @@ sounds['enabled'] = True
 sounds['done'] = done_mp3
 sounds['blocked'] = req_mp3
 data['sounds'] = sounds
+worktrees = dict(data.get('worktrees') or {})
+if not worktrees.get('directory'):
+    worktrees['directory'] = wt_dir
+data['worktrees'] = worktrees
 tmp = p.with_suffix('.json.tmp')
 tmp.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
 tmp.replace(p)
-print(f'Configured Herdr.app sounds in {p}')
+print(f'Configured Herdr.app settings in {p}')
 PY
+  else
+    echo "Herdr.app settings not found at $settings_file (skipping settings.json update)."
+  fi
+
+  configure_core_templates
+}
+
+check_companions() {
+  echo
+  echo "Optional companion tools:"
+  local os_name
+  os_name="$(uname -s 2>/dev/null || echo unknown)"
+  _status() {
+    local bin="$1" hint="$2"
+    if command -v "$bin" >/dev/null 2>&1; then
+      echo "  [ok]      $bin"
+    else
+      echo "  [missing] $bin — $hint"
+    fi
+  }
+  if [[ "$os_name" == "Darwin" ]]; then
+    _status "terminal-notifier" "brew install terminal-notifier (avoids osascript/Script Editor toast fallback)"
+  fi
+  _status "abtop" "https://github.com/graykode/abtop/releases (live context/token telemetry)"
+  _status "lazygit" "brew install lazygit (prefix+alt+g)"
+  _status "ghzinga" "cargo install ghzinga --locked --version 0.5.1 (in-split GitHub viewer)"
+  _status "revdiff" "https://github.com/umputun/revdiff (enhanced diff/plan annotation)"
+  _status "hc" "https://herdr.dev/core/ (herdr-core v2 runtime)"
+  _status "herdr-app" "https://herdr.dev/download/ (Herdr v2 desktop app)"
 }
 
 if [[ "${1:-}" == "--app" ]]; then
-  configure_app_sounds
+  configure_app
+  exit 0
+fi
+
+if [[ "${1:-}" == "--core" ]]; then
+  configure_core_templates
   exit 0
 fi
 
@@ -140,6 +227,8 @@ HERDR_CONFIG_PATH="$TARGET_DIR/config.toml" "$HERDR_BIN" config check
 
 echo "Linking herdr.ops plugin..."
 "$HERDR_BIN" plugin link "$REPO_DIR/plugins/herdr-ops" --enabled || true
+
+check_companions
 
 echo
 echo "Recommended next steps:"

@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from ops_attention import WAITING, pr_status
+from ops_attention import WAITING, format_ttl, pr_status
 from ops_briefing import should_banner, show_briefing
 from ops_collect import CACHE, STATE, request, summary
 import ops_config
@@ -107,6 +107,8 @@ def rows(data, view, query, cfg=None):
                 label += f" · activity {pane['quiet']} ago · {kind} {branch}"
             if pane.get('ctx_pct') is not None:
                 label += f" · ctx {int(round(pane['ctx_pct']))}%"
+            if pane.get('cache_remaining'):
+                label += f" · cache {format_ttl(pane['cache_remaining'])}"
             if pane.get('ports'):
                 label += ' · :' + ',:'.join(str(p) for p in pane['ports'])
             if tree.get('dirty') is not None:
@@ -269,7 +271,10 @@ def dashboard(win):
                 except curses.error:
                     pass
 
-        line(0, f'{title}   ' + summary(data, cfg), colors[1] | curses.A_BOLD)
+        header_summary = summary(data, cfg)
+        if data.get('keep_awake_active'):
+            header_summary += ' · awake'
+        line(0, f'{title}   ' + header_summary, colors[1] | curses.A_BOLD)
         line(1, '  '.join(f'{i+1} ' + (f'[{v}]' if i == view else v) for i, v in enumerate(VIEWS)), colors[3])
         freshness = []
         allowed_repos = {r['key'] for r in cfg.get('repos', [])}

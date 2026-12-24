@@ -15,7 +15,9 @@
       "default_branch": "main",
       "bootstrap_cmd": "pnpm install --frozen-lockfile",
       "precheck_cmd": "pnpm test",
-      "worktree_patterns": ["*/worktrees/app-*"]
+      "worktree_patterns": ["*/worktrees/app-*"],
+      "worktree_copy": [".env.local"],
+      "worktree_cow_seed": []
     },
     {
       "owner": "acme",
