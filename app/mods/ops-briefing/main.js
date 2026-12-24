@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, theme, home, closeOverlay, checking } from "herdr";
+import { exec, theme, home, props, closeOverlay, checking } from "herdr";
 
 export default class OpsBriefing extends View {
   init(_props, cx) {
@@ -80,7 +80,10 @@ export default class OpsBriefing extends View {
                   .rounded(4)
                   .bg(t.raised)
                   .text_color(t.muted)
-                  .on_click(() => closeOverlay())
+                  .on_click(() => {
+                    const id = props()?.overlay;
+                    if (id) closeOverlay(id);
+                  })
                   .child("Close")
               )
           )

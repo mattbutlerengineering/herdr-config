@@ -1,0 +1,25 @@
+{
+  "place": "none",
+  "title": "Repo Spaces Map",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Repo Spaces Visualization (Overlay)",
+      "command": "mod.open",
+      "args": { "name": "ops-spaces-map" },
+      "words": "spaces repos work board visualization map fleet"
+    },
+    {
+      "title": "Repo Spaces Visualization (Tab)",
+      "command": "tab.new",
+      "args": { "mod": "ops-spaces-map", "name": "Spaces Map" },
+      "words": "spaces repos work board tab"
+    },
+    {
+      "title": "Switch to Spaces Board Layout",
+      "command": "layout.switch",
+      "args": { "name": "ops-board" },
+      "words": "spaces board layout visualization"
+    }
+  ]
+}

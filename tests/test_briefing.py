@@ -87,6 +87,59 @@ class BriefingTests(unittest.TestCase):
             self.assertEqual(payload['watermark'], 100.0)
             self.assertIn('WHILE YOU WERE AWAY', payload['header'])
 
+    def test_spaces_payload(self):
+        import json
+        import os
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td)
+            repo_root = os.path.realpath(cdir / 'app')
+            wt_path = os.path.realpath(cdir / 'app-wt1')
+            cfg = {
+                'repos': [{
+                    'key': 'acme/app', 'owner': 'acme', 'name': 'app',
+                    'alias': 'app', 'local_path': repo_root, 'default_branch': 'main',
+                }]
+            }
+            (cdir / 'snapshot.json').write_text(json.dumps({
+                'at': 200,
+                'keep_awake_active': True,
+                'errors': [],
+                'collisions': [{'key': 'c1', 'repo': 'acme/app', 'count': 1, 'branches': ['main', 'feat/1'], 'files': ['a.py'], 'zones': []}],
+                'trees': {
+                    repo_root: {'repo': 'acme/app', 'branch': 'main', 'sha': '1111111', 'dirty': 0, 'active': True, 'prs': [], 'issues': []},
+                    wt_path: {'repo': 'acme/app', 'branch': 'feat/1', 'sha': '2222222', 'dirty': 2, 'active': True, 'prs': [42], 'issues': [7], 'task': '#7 Add map'},
+                },
+                'panes': [
+                    {'pane': 'p1', 'identity': 'id1', 'path': wt_path, 'name': 'Builder', 'kind': 'claude',
+                     'state': 'working', 'phase': 'Implementing', 'task': '#7 Add map', 'duration': '4m',
+                     'quiet': '0m', 'ctx_pct': 55.0, 'high_context': False, 'cache_remaining': None,
+                     'cache_expiring': False, 'ports': [3000], 'runtime': 'hc', 'machine': 'local'},
+                ],
+                'repos': {
+                    'acme/app': {
+                        'at': 200,
+                        'prs': [{'number': 42, 'title': 'Spaces map', 'headRefName': 'feat/1', 'ci': 'SUCCESS',
+                                 'reviewDecision': 'APPROVED', 'isDraft': False, 'mergeable': 'MERGEABLE',
+                                 'mergeStateStatus': 'CLEAN', 'threads': 0, 'more_threads': False, 'links': [7]}],
+                        'issues': [{'number': 8, 'title': 'Next task', 'ready': True}],
+                        'recent': [{'number': 41, 'title': 'Prev', 'mergedAt': '2026-12-23T00:00:00Z'}],
+                    }
+                },
+            }))
+            payload = briefing.spaces_payload(cdir, cfg=cfg, now=210)
+            self.assertTrue(payload['keep_awake_active'])
+            self.assertEqual(len(payload['repos']), 1)
+            repo = payload['repos'][0]
+            self.assertEqual(repo['key'], 'acme/app')
+            self.assertFalse(repo['stale'])
+            self.assertEqual(repo['prs'][0]['status'], 'Ready to ship')
+            self.assertEqual(repo['ready_issues'][0]['number'], 8)
+            self.assertEqual(len(repo['trees']), 2)
+            self.assertTrue(repo['trees'][0]['is_primary'])
+            self.assertEqual(repo['trees'][1]['prs'], [42])
+            self.assertEqual(payload['panes_by_path'][wt_path][0]['ctx_pct'], 55.0)
+            self.assertEqual(len(payload['collisions']), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

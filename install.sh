@@ -135,6 +135,22 @@ configure_app() {
     done
   fi
 
+  if [[ -d "$REPO_DIR/app/layouts" ]]; then
+    mkdir -p "$app_dir/layouts"
+    local lay_file lay_name lay_dst
+    for lay_file in "$REPO_DIR/app/layouts"/*; do
+      [[ -f "$lay_file" ]] || continue
+      lay_name="$(basename "$lay_file")"
+      lay_dst="$app_dir/layouts/$lay_name"
+      if [[ ! -e "$lay_dst" || -L "$lay_dst" ]]; then
+        ln -sfn "$lay_file" "$lay_dst"
+        echo "Linked Herdr.app layout asset: $lay_dst"
+      else
+        echo "Kept existing Herdr.app layout asset: $lay_dst"
+      fi
+    done
+  fi
+
   local agents_src="$REPO_DIR/app/AGENTS.local.md"
   local agents_dst="$app_dir/AGENTS.local.md"
   if [[ -f "$agents_src" ]]; then

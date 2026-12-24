@@ -16,7 +16,7 @@ cp ops-config.example.json ~/.config/herdr/ops-config.json
 
 `install.sh` renders `$HOME` paths, symlinks `scripts/`, `sounds/`, and `plugins/` into `~/.config/herdr`, merges `config.v0.9.toml` automatically when Herdr `>= 0.9.0` (staggered agent restore, `clear_pane`, conditional sidebar rules), validates with `herdr config check`, and links `plugins/herdr-ops`.
 
-Run `./install.sh --app` to link `app/mods/` (`ops-inbox`, `ops-briefing`, `ops-github-link`), `app/AGENTS.local.md`, `app/templates/` into `~/.config/herdr-core/templates/`, and configure `sounds` + `worktrees.directory` in `~/.config/herdr-app/settings.json` for `Herdr.app` (validating mods with `herdr-app check` when installed). Run `./install.sh --core` to link only the `herdr-core` role templates. Desktop App mods reuse `scripts/ops_briefing.py --summary-json` / `--ack`, `scripts/ops_second_opinion.py --plan-json`, and `scripts/ops_config.py match-url`.
+Run `./install.sh --app` to link `app/mods/` (`ops-spaces-map`, `ops-inbox`, `ops-briefing`, `ops-github-link`), `app/layouts/ops-board.json` ("Spaces Board" full-window visualization), `app/AGENTS.local.md`, `app/templates/` into `~/.config/herdr-core/templates/`, and configure `sounds` + `worktrees.directory` in `~/.config/herdr-app/settings.json` for `Herdr.app` (validating mods with `herdr-app check` when installed). Run `./install.sh --core` to link only the `herdr-core` role templates. Desktop App mods reuse `scripts/ops_briefing.py --spaces-json` / `--summary-json` / `--ack`, `scripts/ops_second_opinion.py --plan-json`, and `scripts/ops_config.py match-url`.
 
 ### Upgrading to Herdr `>= 0.9.5` & Agent Integrations
 ```bash

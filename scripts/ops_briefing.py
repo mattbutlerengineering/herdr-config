@@ -6,9 +6,10 @@ import time
 
 import sys
 
+import os
 from ops_attention import age, pr_status
 import ops_config
-from ops_data import CONFIG, TTL, priority, read
+from ops_data import CONFIG, TTL, badge, priority, read
 
 MAX_EVENTS = 500
 AWAY_BANNER_SECONDS = 15 * 60
@@ -318,11 +319,143 @@ def summary_payload(cache_dir, now=None):
     }
 
 
+def spaces_payload(cache_dir, cfg=None, now=None):
+    """Build repo-grouped spaces, worktrees, PRs, collisions, and agent metadata from local cache only."""
+    now = time.time() if now is None else now
+    cfg = cfg if cfg is not None else ops_config.load_safe()[0]
+    cdir = Path(cache_dir)
+    data = read(cdir / 'snapshot.json', {})
+    events = read_events(cdir)
+    wm = read_watermark(cdir)
+    report = summarize(events, data, wm, now=now)
+
+    repo_entries = ops_config.repo_map(cfg)
+    batches = data.get('repos', {}) or {}
+    trees = data.get('trees', {}) or {}
+
+    repo_keys = list(dict.fromkeys([
+        *repo_entries.keys(),
+        *[t.get('repo') for t in trees.values() if t.get('repo')],
+        *batches.keys(),
+    ]))
+
+    trees_by_repo = {}
+    for path, tree in trees.items():
+        rkey = tree.get('repo')
+        if not rkey:
+            continue
+        local_root = (repo_entries.get(rkey) or {}).get('local_path') or ''
+        is_primary = bool(local_root and os.path.realpath(path) == os.path.realpath(local_root))
+        trees_by_repo.setdefault(rkey, []).append({
+            'path': path,
+            'name': Path(path).name,
+            'is_primary': is_primary,
+            'branch': tree.get('branch', ''),
+            'sha': tree.get('sha', ''),
+            'dirty': tree.get('dirty'),
+            'touched_count': tree.get('touched_count', 0),
+            'active': bool(tree.get('active')),
+            'prs': list(tree.get('prs') or []),
+            'issues': list(tree.get('issues') or []),
+            'task': tree.get('task', ''),
+            'collisions': list(tree.get('collisions') or []),
+        })
+
+    repos_out = []
+    for rkey in repo_keys:
+        rcfg = repo_entries.get(rkey) or {}
+        batch = batches.get(rkey) or {}
+        batch_at = batch.get('at', 0)
+        stale = (now - batch_at) >= TTL if batch_at else True
+        prs_out = []
+        for pr in sorted(batch.get('prs') or [], key=priority):
+            prs_out.append({
+                'number': pr.get('number'),
+                'title': pr.get('title', ''),
+                'headRefName': pr.get('headRefName', ''),
+                'ci': pr.get('ci', '—'),
+                'badge': badge(pr),
+                'status': pr_status(pr),
+                'threads': pr.get('threads', 0),
+                'more_threads': bool(pr.get('more_threads')),
+                'isDraft': bool(pr.get('isDraft')),
+                'links': list(pr.get('links') or []),
+                'priority': priority(pr),
+            })
+        ready_issues = [
+            {'number': i.get('number'), 'title': i.get('title', '')}
+            for i in (batch.get('issues') or []) if i.get('ready')
+        ]
+        recent_merged = [
+            {'number': m.get('number'), 'title': m.get('title', ''), 'mergedAt': m.get('mergedAt', '')}
+            for m in (batch.get('recent') or [])[:5]
+        ]
+        repo_trees = sorted(
+            trees_by_repo.get(rkey, []),
+            key=lambda t: (not t['is_primary'], not t['active'], t['name'].lower()),
+        )
+        repos_out.append({
+            'key': rkey,
+            'alias': ops_config.repo_alias(rkey, cfg),
+            'local_path': rcfg.get('local_path', ''),
+            'default_branch': rcfg.get('default_branch', ''),
+            'stale': stale,
+            'prs': prs_out,
+            'ready_issues': ready_issues,
+            'recent_merged': recent_merged,
+            'trees': repo_trees,
+        })
+
+    panes_by_path = {}
+    for pane in data.get('panes') or []:
+        if not pane.get('kind'):
+            continue
+        p = pane.get('path') or ''
+        key = os.path.realpath(p) if p else ''
+        panes_by_path.setdefault(key, []).append({
+            'pane': pane.get('pane', ''),
+            'identity': pane.get('identity', ''),
+            'name': pane.get('name', ''),
+            'kind': pane.get('kind', ''),
+            'state': pane.get('state', ''),
+            'phase': pane.get('phase', ''),
+            'task': pane.get('task', ''),
+            'duration': pane.get('duration', ''),
+            'quiet': pane.get('quiet', ''),
+            'ctx_pct': pane.get('ctx_pct'),
+            'high_context': bool(pane.get('high_context')),
+            'cache_remaining': pane.get('cache_remaining'),
+            'cache_expiring': bool(pane.get('cache_expiring')),
+            'ports': list(pane.get('ports') or []),
+            'runtime': pane.get('runtime', 'tui'),
+            'machine': pane.get('machine', 'local'),
+        })
+
+    snap_at = data.get('at', 0)
+    return {
+        'at': snap_at,
+        'snapshot_age_seconds': max(0, int(now - snap_at)) if snap_at else None,
+        'keep_awake_active': bool(data.get('keep_awake_active')),
+        'errors': list(data.get('errors') or []),
+        'collisions': list(data.get('collisions') or []),
+        'repos': repos_out,
+        'panes_by_path': panes_by_path,
+        'briefing': {
+            'header': report['header'],
+            'counts': report['counts'],
+            'should_banner': should_banner(cdir, now=now),
+        },
+    }
+
+
 if __name__ == '__main__':
     from ops_collect import CACHE, STATE
     cdir = latest_cache_dir(CACHE)
     if '--summary-json' in sys.argv[1:]:
         print(json.dumps(summary_payload(cdir)))
+        raise SystemExit(0)
+    if '--spaces-json' in sys.argv[1:]:
+        print(json.dumps(spaces_payload(cdir)))
         raise SystemExit(0)
     if '--ack' in sys.argv[1:]:
         ts = ack_watermark(cdir)
