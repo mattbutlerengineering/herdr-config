@@ -70,6 +70,20 @@ title = "Open worktree in editor"
 contexts = ["pane", "workspace"]
 command = ["bash", "action-open-editor.sh"]
 
+[[actions]]
+id = "second-opinion"
+title = "Open cross-vendor read-only second opinion"
+contexts = ["pane", "workspace"]
+command = ["bash", "action-second-opinion.sh"]
+
+[[panes]]
+id = "diff-review"
+title = "Diff Review"
+placement = "popup"
+width = "88%"
+height = "84%"
+command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/popup-diff-review.sh\""]
+
 [[panes]]
 id = "abtop"
 title = "abtop"

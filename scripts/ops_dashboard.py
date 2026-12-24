@@ -13,6 +13,8 @@ from ops_collect import CACHE, STATE, request, summary
 import ops_config
 from ops_data import (CONFIG, HERDR, TTL, badge, inspect_tree,
                       priority, read, run)
+from ops_diff import review_diff
+from ops_dispatch import available_agents, dispatch_ready_issue, issue_prompt
 from ops_inspector import confirm, inspect
 from ops_worktree import check_cleanup_eligible, cleanup_worktree
 
@@ -21,6 +23,7 @@ GROUPS = ['Needs attention', 'Review / decision', 'Approved · passing',
           'Implementation / verification', 'Ready issues', 'Recently completed']
 ACTION = CONFIG / 'plugins/herdr-ops/action-preview-link.sh'
 EDITOR_ACTION = CONFIG / 'plugins/herdr-ops/action-open-editor.sh'
+SECOND_OPINION_ACTION = CONFIG / 'plugins/herdr-ops/action-second-opinion.sh'
 
 
 @dataclass
@@ -292,8 +295,8 @@ def dashboard(win):
                 detail = '[] cycle  ' + '  '.join(links) + '  ' + detail
         line(height - 4, message or detail, colors[3])
         line(height - 3, f'{pos+1 if items else 0}/{len(items)}   /{query}' + ('▏' if editing else ''), curses.A_BOLD)
-        line(height - 2, '↑↓ / search  Enter jump  j agent  g PR  i issue  d stat  e editor  x collisions  B briefing')
-        line(height - 1, '8 inbox  c checks/threads  X cleanup(6)  r refresh  a trend  q close', colors[1])
+        line(height - 2, '↑↓ / search  Enter jump  j agent  g PR  i issue  d stat  D diff  v 2nd-op  e edit  x radar  B brief')
+        line(height - 1, '8 inbox  c checks/threads  N dispatch  X cleanup(6)  r refresh  a trend  q close', colors[1])
         try:
             key = win.get_wch()
         except curses.error:
@@ -378,6 +381,45 @@ def dashboard(win):
             tree = data['trees'][selected.path].copy()
             inspect_tree(selected.path, tree)
             message = (tree['branch'] or tree['sha'][:12]) + (' · unavailable' if tree['dirty'] is None else f" · {tree['dirty']} dirty")
+        elif key == 'D' and selected and selected.path:
+            repo_cfg = ops_config.repo_map(cfg).get(selected.repo, {})
+            message = review_diff(win, selected.path, data, repo_cfg.get('default_branch', ''))
+        elif key == 'v' and selected and (selected.path or selected.pane):
+            try:
+                res = subprocess.run(
+                    ['bash', str(SECOND_OPINION_ACTION), selected.path, selected.pane, selected.url()],
+                    capture_output=True, text=True, timeout=15
+                )
+                message = (res.stdout or res.stderr).strip()[:120] or 'Second opinion launched'
+            except (OSError, subprocess.SubprocessError) as exc:
+                message = f'Second opinion failed: {exc}'
+        elif key == 'N' and selected and selected.kind == 'issue' and isinstance(selected.extra, dict):
+            item = selected.extra
+            if not item.get('ready'):
+                message = 'Dispatch applies to ready-labeled issues'
+                continue
+            repo_cfg = ops_config.repo_map(cfg).get(selected.repo)
+            if not repo_cfg or not repo_cfg.get('local_path'):
+                message = f'No local_path configured for {selected.repo}'
+                continue
+            agents = available_agents()
+            if not agents:
+                message = 'No supported agent CLI installed (codex, claude, agy)'
+                continue
+            agent_kind = agents[0]
+            prompt_preview = issue_prompt(selected.repo, item['number'])
+            if confirm(win, f"Dispatch {selected.repo} #{item['number']} to {agent_kind}?\n{prompt_preview}"):
+                try:
+                    dispatched = dispatch_ready_issue(
+                        repo_cfg, item['number'], item.get('title', ''), agent_kind,
+                        cfg.get('worktrees_root', '')
+                    )
+                    request('inventory')
+                    message = f"Dispatched {dispatched['branch']} ({dispatched['agent']})"
+                except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+                    message = f'Dispatch failed: {exc}'
+            else:
+                message = 'Cancelled'
         elif selected and key in ('j', 'g', 'i', '\n'):
             try:
                 if navigate(selected, key, target):
