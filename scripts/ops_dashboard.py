@@ -9,14 +9,15 @@ import time
 
 from ops_attention import WAITING, pr_status
 from ops_collect import STATE, request, summary
-from ops_inspector import inspect
-from ops_data import (CONFIG, HERDR, OWNER, ROOT, TTL, badge, inspect_tree,
+import ops_config
+from ops_data import (CONFIG, HERDR, TTL, badge, inspect_tree,
                       priority, read, run)
+from ops_inspector import inspect
 
 VIEWS = ['Overview', 'Agents', 'Issues', 'PRs', 'CI', 'Worktrees', 'Inactive', 'Inbox']
 GROUPS = ['Needs attention', 'Review / decision', 'Approved · passing',
           'Implementation / verification', 'Ready issues', 'Recently completed']
-ACTION = CONFIG / 'plugins/mbe-ops/action-preview-link.sh'
+ACTION = CONFIG / 'plugins/herdr-ops/action-preview-link.sh'
 
 
 @dataclass
@@ -41,14 +42,15 @@ class Row:
             suffix = f'pull/{self.prs[index % len(self.prs)]}'
         else:
             return ''
-        return f'https://github.com/{OWNER}/{self.repo}/{suffix}'
+        return f'https://github.com/{self.repo}/{suffix}'
 
 
 def refs(numbers):
     return ' '.join(f'#{n}' for n in numbers)
 
 
-def rows(data, view, query):
+def rows(data, view, query, cfg=None):
+    cfg = cfg if cfg is not None else ops_config.load_safe()[0]
     result = []
     agents = {}
     owners = {}
@@ -94,7 +96,7 @@ def rows(data, view, query):
                 label += ' · ' + ' → '.join(filter(None, (refs(issues), refs(prs))))
             result.append(Row(group, label.strip(), repo, path, pane.get('pane') or agents.get(path, ''), prs, issues))
     for repo, batch in data.get('repos', {}).items():
-        short = 'mbe' if repo == OWNER else repo
+        short = ops_config.repo_alias(repo, cfg)
         if view in (0, 3, 4, 7):
             for pr in batch['prs']:
                 n = pr['number']
@@ -156,6 +158,7 @@ def preserve_selection(old, new, pos):
 
 def dashboard(win):
     request()
+    cfg = ops_config.load_safe()[0]
     curses.curs_set(0)
     win.timeout(500)
     colors = [0] * 6
@@ -169,6 +172,7 @@ def dashboard(win):
     query = message = ''
     editing = False
     data, items, stamp = {}, [], None
+    title = cfg.get('ops_title', 'HERDR OPS')
     while True:
         try:
             current = (STATE.stat().st_mtime_ns, view, query)
@@ -178,7 +182,9 @@ def dashboard(win):
             previous = items if stamp and stamp[1:] == current[1:] else []
             if not stamp or stamp[0] != current[0]:
                 data = read(STATE, {})
-            items = rows(data, view, query)
+                cfg = ops_config.load_safe()[0]
+                title = cfg.get('ops_title', 'HERDR OPS')
+            items = rows(data, view, query, cfg)
             pos = preserve_selection(previous, items, pos)
             stamp = current
         pos = max(0, min(pos, len(items) - 1))
@@ -195,12 +201,12 @@ def dashboard(win):
                 except curses.error:
                     pass
 
-        line(0, 'MBE OPS   ' + summary(data), colors[1] | curses.A_BOLD)
+        line(0, f'{title}   ' + summary(data, cfg), colors[1] | curses.A_BOLD)
         line(1, '  '.join(f'{i+1} ' + (f'[{v}]' if i == view else v) for i, v in enumerate(VIEWS)), colors[3])
         freshness = []
         for repo, batch in data.get('repos', {}).items():
             age = int(time.time() - batch['at'])
-            freshness.append(('mbe' if repo == OWNER else repo) + f' {age}s' + (' stale' if age >= TTL else ''))
+            freshness.append(ops_config.repo_alias(repo, cfg) + f' {age}s' + (' stale' if age >= TTL else ''))
         if view == 7 and not items and not query:
             line(4, 'No current alerts · check source freshness above')
         if data.get('fetching'):
@@ -223,7 +229,7 @@ def dashboard(win):
         line(height - 4, message or detail, colors[3])
         line(height - 3, f'{pos+1 if items else 0}/{len(items)}   /{query}' + ('▏' if editing else ''), curses.A_BOLD)
         line(height - 2, '↑↓ PgUp/PgDn  / search  Enter jump/open  j agent  g GitHub  i issue  d inspect')
-        line(height - 1, '8 inbox  c checks/reviews  r refresh  m sync  a ACMM trend  q close', colors[1])
+        line(height - 1, '8 inbox  c checks/reviews  r refresh  m sync  a trend  q close', colors[1])
         try:
             key = win.get_wch()
         except curses.error:
@@ -262,8 +268,16 @@ def dashboard(win):
             request('refresh')
             message = 'Refresh requested'
         elif key in ('a', 'A'):
+            trend = cfg.get('trend_cmd')
+            if not trend:
+                message = 'No trend_cmd configured in ops-config.json'
+                continue
+            cwd = trend.get('cwd') or None
             curses.endwin()
-            subprocess.call(['node', 'plugins/acmm/scripts/audit.js', '--trend'], cwd=ROOT / OWNER)
+            try:
+                subprocess.call(trend['command'], cwd=cwd)
+            except (OSError, subprocess.SubprocessError) as exc:
+                print(f'Trend command failed: {exc}')
             input('Press Enter to return')
             win.refresh()
         elif key == 'd' and selected and selected.path:

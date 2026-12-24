@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-export PATH="/opt/homebrew/bin:/usr/local/bin:/Users/mbutler/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OPS_CONFIG="$SCRIPT_DIR/ops_config.py"
 
-CACHE_DIR="/Users/mbutler/.config/herdr/cache"
+URL=$(python3 -B "$OPS_CONFIG" get status_feed.summary_url 2>/dev/null || echo "")
+if [[ -z "$URL" ]]; then
+  exit 0
+fi
+
+CACHE_DIR="$HOME/.config/herdr/cache"
 CACHE_FILE="$CACHE_DIR/status-summary.json"
-URL="https://raw.githubusercontent.com/mattbutlerengineering/status/HEAD/history/summary.json"
 MAX_AGE=55
 
 mkdir -p "$CACHE_DIR"

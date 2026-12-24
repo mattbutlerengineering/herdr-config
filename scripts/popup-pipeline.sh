@@ -1,22 +1,7 @@
 #!/usr/bin/env bash
-export PATH="/opt/homebrew/bin:/usr/local/bin:/Users/mbutler/.local/bin:$PATH"
-
-SKILLS_ROOT="/Users/mbutler/github/skills"
-PIPELINE_PY="$SKILLS_ROOT/tools/pipeline.py"
-DOCTOR_PY="$SKILLS_ROOT/tools/doctor.py"
-KB_PY="$SKILLS_ROOT/tools/kb.py"
-ASSEMBLY_URL="https://mattbutlerengineering.github.io/skills/"
-
-target="${HERDR_ACTIVE_PANE_CWD:-/Users/mbutler/github/mattbutlerengineering}"
-if [[ -d "$target" ]]; then
-  git_root=$(git -C "$target" rev-parse --show-toplevel 2>/dev/null || echo "")
-  if [[ -n "$git_root" ]]; then
-    target="$git_root"
-  fi
-fi
-if [[ ! -d "$target/docs" && -d "/Users/mbutler/github/mattbutlerengineering" ]]; then
-  target="/Users/mbutler/github/mattbutlerengineering"
-fi
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OPS_CONFIG="$SCRIPT_DIR/ops_config.py"
 
 GOLD=$'\033[38;2;212;162;58m'
 VERDIGRIS=$'\033[38;2;92;196;180m'
@@ -25,14 +10,46 @@ MUTED=$'\033[38;2;168;164;157m'
 RESET=$'\033[0m'
 BOLD=$'\033[1m'
 
+TOOLS_ROOT=$(python3 -B "$OPS_CONFIG" get pipeline.tools_root 2>/dev/null || echo "")
+ASSEMBLY_URL=$(python3 -B "$OPS_CONFIG" get pipeline.assembly_url 2>/dev/null || echo "")
+DEFAULT_REPO=$(python3 -B "$OPS_CONFIG" get pipeline.default_repo 2>/dev/null || echo "")
+
+if [[ -z "$TOOLS_ROOT" ]]; then
+  clear
+  echo
+  echo "  ${GOLD}${BOLD}PIPELINE${RESET}"
+  echo "  ${MUTED}No pipeline configured in ops-config.json (set pipeline.tools_root).${RESET}"
+  echo
+  printf "  %sPress any key to close...%s" "$TEXT" "$RESET"
+  IFS= read -rsn1 _ || true
+  exit 0
+fi
+
+TOOLS_ROOT="${TOOLS_ROOT/#\~/$HOME}"
+DEFAULT_REPO="${DEFAULT_REPO/#\~/$HOME}"
+PIPELINE_PY="$TOOLS_ROOT/tools/pipeline.py"
+DOCTOR_PY="$TOOLS_ROOT/tools/doctor.py"
+KB_PY="$TOOLS_ROOT/tools/kb.py"
+
+target="${HERDR_ACTIVE_PANE_CWD:-$DEFAULT_REPO}"
+if [[ -d "$target" ]]; then
+  git_root=$(git -C "$target" rev-parse --show-toplevel 2>/dev/null || echo "")
+  if [[ -n "$git_root" ]]; then
+    target="$git_root"
+  fi
+fi
+if [[ ! -d "$target/docs" && -n "$DEFAULT_REPO" && -d "$DEFAULT_REPO" ]]; then
+  target="$DEFAULT_REPO"
+fi
+
 render() {
   clear
   local raw
   raw=$(python3 "$PIPELINE_PY" orient "$target" --json 2>/dev/null || echo '{}')
-  python3 - "$target" "$raw" <<'PY'
+  python3 - "$target" "$raw" "$TOOLS_ROOT" "$ASSEMBLY_URL" <<'PY'
 import json, sys
 
-target, raw = sys.argv[1], sys.argv[2]
+target, raw, tools_root, assembly_url = sys.argv[1:5]
 
 RESET = "\033[0m"
 BOLD = "\033[1m"
@@ -52,7 +69,7 @@ repo = data.get("repo") or target.rsplit("/", 1)[-1]
 runs = data.get("runs", [])
 
 print()
-print(f"  {GOLD}{BOLD}IDEA-TO-PROD PIPELINE · {repo}{RESET}")
+print(f"  {GOLD}{BOLD}PIPELINE · {repo}{RESET}")
 print(f"  {MUTED}{target}{RESET}")
 print(f"  {MUTED}{'─' * 78}{RESET}")
 
@@ -103,7 +120,8 @@ print()
 print(f"  {MUTED}{'─' * 78}{RESET}")
 print(f"  {TEXT}Active past idea: {GOLD}{len(active)}{RESET}   {TEXT}Idea/seed: {MUTED}{len(ideas)}{RESET}   {TEXT}Completed: {SUCCESS}{len(complete)}{RESET}")
 print()
-print(f"  {GOLD}[r]{RESET}{TEXT} refresh   {GOLD}[d]{RESET}{TEXT} doctor   {GOLD}[k]{RESET}{TEXT} kb drift (skills)   {GOLD}[a]{RESET}{TEXT} assembly-line   {GOLD}[q/Esc]{RESET}{TEXT} close{RESET}")
+extra = f"   {GOLD}[a]{RESET}{TEXT} assembly-line" if assembly_url else ""
+print(f"  {GOLD}[r]{RESET}{TEXT} refresh   {GOLD}[d]{RESET}{TEXT} doctor   {GOLD}[k]{RESET}{TEXT} kb drift{extra}   {GOLD}[q/Esc]{RESET}{TEXT} close{RESET}")
 PY
 }
 
@@ -127,13 +145,13 @@ while true; do
       ;;
     k|K)
       clear
-      echo "  ${GOLD}${BOLD}KB DRIFT · skills${RESET}"
+      echo "  ${GOLD}${BOLD}KB DRIFT${RESET}"
       echo "  ${MUTED}──────────────────────────────────────────────────────────────────────────────${RESET}"
-      (cd "$SKILLS_ROOT" && python3 "$KB_PY" drift) || true
+      (cd "$TOOLS_ROOT" && python3 "$KB_PY" drift) || true
       wait_key
       ;;
     a|A)
-      open "$ASSEMBLY_URL" >/dev/null 2>&1 || true
+      [[ -n "$ASSEMBLY_URL" ]] && open "$ASSEMBLY_URL" >/dev/null 2>&1 || true
       ;;
     q|Q|$'\x1b') exit 0 ;;
   esac

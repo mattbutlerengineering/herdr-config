@@ -12,5 +12,6 @@ plugins/state/
 plugins/installed/
 config.toml.bak
 .DS_Store
+ops-config.json
 ops-links.json
 ops-settings.json

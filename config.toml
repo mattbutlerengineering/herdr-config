@@ -1,5 +1,5 @@
-# Herdr 0.8.2 configuration — aligned with mattbutlerengineering, skills, and status
-# Theme tokens derived from packages/rialto/src/tokens/colors.dark.json (Rialto Dark)
+# Herdr configuration — portable, repo-agnostic multi-agent setup
+# Run ./install.sh to render paths and link the herdr.ops plugin.
 
 onboarding = false
 
@@ -56,12 +56,12 @@ prompt_new_tab_name = false
 prompt_new_workspace_name = false
 hide_tab_bar_when_single_tab = false
 tab_bar_position = "top"
-window_title = "mbe · {workspace} · {tab}"
+window_title = "herdr · {workspace} · {tab}"
 tab_bar_right_separator = " · "
 tab_bar_right = [
   { type = "zoom" },
-  { type = "command", command = "/Users/mbutler/.config/herdr/scripts/status-bar-uptime.sh", interval_seconds = 60, timeout_seconds = 6 },
-  { type = "command", command = "/Users/mbutler/.config/herdr/scripts/status-bar-repo.sh", interval_seconds = 10, timeout_seconds = 5 },
+  { type = "command", command = "$HOME/.config/herdr/scripts/status-bar-uptime.sh", interval_seconds = 60, timeout_seconds = 6 },
+  { type = "command", command = "$HOME/.config/herdr/scripts/status-bar-repo.sh", interval_seconds = 10, timeout_seconds = 5 },
   { type = "datetime", format = "%H:%M" },
 ]
 
@@ -124,31 +124,31 @@ last_pane = "prefix+backtick"
 [[keys.command]]
 key = "prefix+alt+s"
 type = "popup"
-command = "/Users/mbutler/.config/herdr/scripts/popup-status.sh"
-description = "Live status (mattbutlerengineering/status)"
+command = "$HOME/.config/herdr/scripts/popup-status.sh"
+description = "Live status (configured status_feed)"
 width = "82%"
 height = "78%"
 
 [[keys.command]]
 key = "prefix+alt+p"
 type = "popup"
-command = "/Users/mbutler/.config/herdr/scripts/popup-pipeline.sh"
-description = "Skills pipeline board (idea-to-prod)"
+command = "$HOME/.config/herdr/scripts/popup-pipeline.sh"
+description = "Pipeline board (configured pipeline)"
 width = "86%"
 height = "82%"
 
 [[keys.command]]
 key = "prefix+alt+q"
 type = "popup"
-command = "/Users/mbutler/.config/herdr/scripts/popup-mbe-ops.sh"
-description = "MBE Ops dashboard"
+command = "$HOME/.config/herdr/scripts/popup-ops.sh"
+description = "Herdr Ops dashboard"
 width = "86%"
 height = "82%"
 
 [[keys.command]]
 key = "prefix+alt+c"
 type = "popup"
-command = "/Users/mbutler/.config/herdr/scripts/popup-precheck.sh"
+command = "$HOME/.config/herdr/scripts/popup-precheck.sh"
 description = "Run repo CI precheck"
 width = "88%"
 height = "84%"
@@ -164,5 +164,5 @@ height = "78%"
 [[keys.command]]
 key = "prefix+alt+m"
 type = "plugin_action"
-command = "mbe.ops.sync-metadata"
+command = "herdr.ops.sync-metadata"
 description = "Sync sidebar metadata"

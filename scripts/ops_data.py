@@ -6,10 +6,9 @@ import re
 import subprocess
 import time
 
-OWNER = 'mattbutlerengineering'
-REPOS = (OWNER, 'skills', 'status')
+import ops_config
+
 HOME = Path.home()
-ROOT = HOME / 'github'
 CONFIG = HOME / '.config/herdr'
 HERDR = os.getenv('HERDR_BIN_PATH') or 'herdr'
 TTL = 270
@@ -25,6 +24,30 @@ def read(path, default):
         return json.loads(path.read_text())
     except (OSError, ValueError):
         return default
+
+
+def split_repo(repo_key):
+    if '/' not in repo_key:
+        raise ValueError(f'Expected owner/name repo key, got {repo_key!r}')
+    return repo_key.split('/', 1)
+
+
+def default_branch(path, configured=''):
+    if configured:
+        return configured
+    try:
+        ref = run('git', '-C', path, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD', timeout=3)
+        if ref.startswith('origin/'):
+            return ref.removeprefix('origin/')
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for candidate in ('main', 'master'):
+        try:
+            run('git', '-C', path, 'rev-parse', '--verify', candidate, timeout=3)
+            return candidate
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return ''
 
 
 # Paginate the two queues independently. Never publish a partial batch.
@@ -45,7 +68,8 @@ RECENT = '''recent:pullRequests(first:10,states:MERGED,ORDER) {
  nodes { number title mergedAt } }'''
 
 
-def github(repo):
+def github(repo_key):
+    owner, name = split_repo(repo_key)
     cursors = {'p': None, 'i': None}
     data = {'prs': [], 'issues': []}
     while cursors:
@@ -58,7 +82,7 @@ def github(repo):
         if 'recent' not in data:
             fields.append(RECENT)
         variables = ','.join(f'${key}:String' for key in cursors)
-        query = (f'query({variables}) {{ repository(owner:"{OWNER}", name:"{repo}") {{ '
+        query = (f'query({variables}) {{ repository(owner:"{owner}", name:"{name}") {{ '
                  + ' '.join(fields).replace('ORDER', ORDER).replace('PAGE', PAGE) + ' } }')
         result = json.loads(run('gh', 'api', 'graphql', '-f', 'query=' + query,
                                 *params, timeout=18))
@@ -84,7 +108,7 @@ def github(repo):
                     item['failures'] = [c['name'] for c in (rollup or {}).get('contexts', {}).get('nodes', [])
                                         if c.get('conclusion') in ('FAILURE', 'TIMED_OUT', 'ACTION_REQUIRED')]
                     item['links'] = [n['number'] for n in item.pop('closingIssuesReferences')['nodes']
-                                     if n['repository']['nameWithOwner'] == f'{OWNER}/{repo}']
+                                     if n['repository']['nameWithOwner'] == repo_key]
                     data['prs'].append(item)
             info = page['pageInfo']
             if info['hasNextPage']:
@@ -97,10 +121,14 @@ def github(repo):
     return data
 
 
-def inventory():
+def inventory(cfg=None):
+    cfg = cfg if cfg is not None else ops_config.load_safe()[0]
     trees = {}
-    for repo in REPOS:
-        root = ROOT / repo
+    for repo in cfg.get('repos', []):
+        local = repo.get('local_path')
+        if not local:
+            continue
+        root = Path(local)
         if not root.is_dir():
             continue
         output = run('git', '-C', root, 'worktree', 'list', '--porcelain', '-z')
@@ -108,7 +136,7 @@ def inventory():
             fields = dict(line.split(' ', 1) for line in record.split('\0') if ' ' in line)
             if 'HEAD' in fields:
                 trees[os.path.realpath(fields['worktree'])] = dict(
-                    repo=repo, sha=fields['HEAD'],
+                    repo=repo['key'], sha=fields['HEAD'],
                     branch=fields.get('branch', '').removeprefix('refs/heads/'))
     return trees
 
@@ -151,7 +179,7 @@ def associations(tree, prs, override):
     direct = []
     for pr in prs:
         source = (pr.get('headRepository') or {}).get('nameWithOwner')
-        if (branch and branch == pr['headRefName'] and source == f"{OWNER}/{tree['repo']}") or (
+        if (branch and branch == pr['headRefName'] and source == tree['repo']) or (
                 not branch and tree['sha'] == pr['headRefOid']):
             direct.append(pr['number'])
             if 'issues' not in override and 'prs' not in override:
@@ -225,8 +253,11 @@ def correlate(snapshot, trees, batches, overrides, external=()):
                              focused=pane.get('focused', False)))
     active = {r['path'] for r in rows}.union(external)
     for path, tree in trees.items():
-        override = overrides.get(path, overrides.get(tree['repo'] + ':' + tree['branch'], {}))
-        batch = batches.get(tree['repo'], {})
+        repo_key = tree['repo']
+        alias = repo_key.split('/', 1)[-1]
+        override = overrides.get(path, overrides.get(repo_key + ':' + tree['branch'],
+                                                       overrides.get(alias + ':' + tree['branch'], {})))
+        batch = batches.get(repo_key, {})
         issues, prs = associations(tree, batch.get('prs', []), override)
         tree.update(issues=issues, prs=prs, task=override.get('task', ''), active=bool(path in active or override.get('active')
                     or (prs and time.time() - batch.get('at', 0) < TTL)))

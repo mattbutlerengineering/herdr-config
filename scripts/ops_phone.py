@@ -10,10 +10,13 @@ import sys
 import textwrap
 import time
 
+import ops_config
 from ops_data import HERDR, run
 
 HC = 'hc'
-NAME = 'mbe-approvals'
+_CFG = ops_config.load_safe()[0]
+NAME = _CFG.get('approvals_name', 'herdr-approvals')
+TITLE = _CFG.get('approvals_title', 'Herdr Approvals')
 ERRORS = (OSError, subprocess.SubprocessError, LookupError, TypeError, ValueError)
 POSITIVE = re.compile(
     r'^[ \t]*[❯›▶➜→>]\s*(?:1[.)]\s*)?'
@@ -138,7 +141,7 @@ def accept(request):
 
 def announce(count, errors):
     state = 'blocked' if count else ('error' if errors else 'idle')
-    title = f'MBE Approvals · {count} waiting' if count else 'MBE Approvals'
+    title = f'{TITLE} · {count} waiting' if count else TITLE
     encoded = base64.b64encode(title.encode()).decode()
     sys.stdout.write(f'\033]7501;state={state}:app={NAME}:title={encoded}\033\\')
     sys.stdout.flush()
@@ -204,7 +207,7 @@ def phone(win):
             draw(height-2, '↑↓ Scroll   ← Back')
             draw(height-1, 'Enter Reload')
         else:
-            draw(0, f'MBE Approvals · {len(targets)}', curses.A_BOLD)
+            draw(0, f'{TITLE} · {len(targets)}', curses.A_BOLD)
             capacity = max(1, size // 2)
             start = max(0, selected-capacity+1)
             for i, target in enumerate(targets[start:start+capacity], start):

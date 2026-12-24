@@ -12,14 +12,15 @@ import ops_inspector as inspector
 
 
 OPTIONS = dict(attention.DEFAULTS, quiet_start=0, quiet_end=0, stall_minutes=1, abandoned_minutes=1)
+CFG = {'repos': [{'owner': 'acme', 'name': 'docs', 'key': 'acme/docs', 'alias': 'docs', 'local_path': ''}]}
 
 
 def snapshot(now, state='working', dirty=0, revision=12):
     pane = dict(identity='id', pane='p1', path='/tmp/lane', name='Testing', kind='codex',
                 revision=revision, state=state)
-    tree = dict(repo='skills', sha='abc', branch='fix/8', dirty=dirty, issues=[], prs=[])
+    tree = dict(repo='acme/docs', sha='abc', branch='fix/8', dirty=dirty, issues=[], prs=[])
     return dict(at=now, trees={pane['path']: tree}, panes=[pane], errors=[],
-                repos={'skills':dict(at=now, prs=[], issues=[])})
+                repos={'acme/docs': dict(at=now, prs=[], issues=[])})
 
 
 def pull(**fields):
@@ -66,16 +67,16 @@ class AttentionTests(unittest.TestCase):
     def test_inbox(self):
         data = snapshot(time.time(), state='blocked')
         data['trees']['/tmp/lane'].update(prs=[7], issues=[8])
-        data['repos']['skills'].update(prs=[pull(threads=1), pull(number=9), pull(number=10, isDraft=True)],
-                                        issues=[dict(number=8, title='Task title')])
+        data['repos']['acme/docs'].update(prs=[pull(threads=1), pull(number=9), pull(number=10, isDraft=True)],
+                                          issues=[dict(number=8, title='Task title')])
         attention.track(data, {}, OPTIONS)
         self.assertEqual(data['panes'][0]['task'], '#8 Task title')
-        rows = dashboard.rows(data, 7, '')
+        rows = dashboard.rows(data, 7, '', CFG)
         self.assertEqual([r.group for r in rows], [0, 1, 2])
         self.assertIn('unresolved', rows[1].label)
         self.assertIn('Ready to ship', rows[2].label)
-        data['errors'] = ['skills']
-        self.assertEqual(len(dashboard.rows(data, 7, '')), 1)
+        data['errors'] = ['acme/docs']
+        self.assertEqual(len(dashboard.rows(data, 7, '', CFG)), 1)
 
     def test_dedup_and_cooldown(self):
         prev = {}
@@ -93,9 +94,9 @@ class AttentionTests(unittest.TestCase):
                                        (110, 7, True, True), (115, 10, True, False)]:
             localtime.return_value.tm_hour = hour
             data = snapshot(at)
-            data['repos']['skills']['prs'] = [pull(ci='FAILURE' if fail else 'SUCCESS')]
+            data['repos']['acme/docs']['prs'] = [pull(ci='FAILURE' if fail else 'SUCCESS')]
             if outage:
-                data['errors'] = ['skills']
+                data['errors'] = ['acme/docs']
             self.assertFalse(attention.transitions(data, prev, attention.DEFAULTS))
             prev = data
 
@@ -103,7 +104,7 @@ class AttentionTests(unittest.TestCase):
 class InspectorTests(unittest.TestCase):
     def setUp(self):
         self.job = dict(run_id=11, id=12, run_attempt=1, head_sha='abc', conclusion='failure')
-        self.live = dict(state='open', head={'sha':'abc'})
+        self.live = dict(state='open', head={'sha': 'abc'})
         self.workflow = dict(run_attempt=1, status='completed', conclusion='failure', head_sha='abc')
 
     def test_hints(self):
@@ -114,23 +115,24 @@ class InspectorTests(unittest.TestCase):
 
     @patch('ops_inspector.connection')
     def test_recurrence_and_threads(self, connection):
-        check = dict(name='unit', conclusion='FAILURE', databaseId=12, checkSuite={'workflowRun': {'databaseId':11}})
-        thread = dict(isResolved=False, path='src/a', isOutdated=False, comments={'nodes':[]})
+        check = dict(name='unit', conclusion='FAILURE', databaseId=12, checkSuite={'workflowRun': {'databaseId': 11}})
+        thread = dict(isResolved=False, path='src/a', isOutdated=False, comments={'nodes': []})
         connection.side_effect = [[check], [thread, dict(thread, isResolved=True)]]
-        lines = inspector.details('skills', pull(), dict(prs=[pull(number=9, failures=['unit'])]))
+        lines = inspector.details('acme/docs', pull(), dict(prs=[pull(number=9, failures=['unit'])]))
         self.assertEqual(len(lines), 2)
         self.assertIn('also failing #9', lines[0]['label'])
+        self.assertEqual(lines[1]['kind'], 'thread')
 
     @patch('ops_inspector.run')
     @patch('ops_inspector.api')
     def test_validate_rerun(self, api, run):
         api.side_effect = [self.live, dict(self.workflow, run_attempt=2), self.live, self.workflow]
         with self.assertRaises(ValueError):
-            inspector.perform('R', 'skills', pull(), self.job, '', {})
+            inspector.perform('R', 'acme/docs', pull(), self.job, '', {})
         run.assert_not_called()
-        inspector.perform('R', 'skills', pull(), self.job, '', {})
+        inspector.perform('R', 'acme/docs', pull(), self.job, '', {})
         run.assert_called_once_with('gh', 'run', 'rerun', '11', '--failed', '-R',
-                                    'mattbutlerengineering/skills', timeout=20)
+                                    'acme/docs', timeout=20)
 
     @patch('ops_inspector.run')
     @patch('ops_inspector.api')
@@ -140,15 +142,17 @@ class InspectorTests(unittest.TestCase):
         data['trees'][path] = data['trees'].pop('/tmp/lane')
         data['trees'][path]['prs'] = [7]
         data['panes'][0]['path'] = path
-        agent = dict(pane_id='p1', agent_status='idle', agent_session={'value':'id'}, cwd=path)
+        agent = dict(pane_id='p1', agent_status='idle', agent_session={'value': 'id'}, cwd=path)
         api.side_effect = [self.live, self.workflow] * 2
+
         def snap(a):
-            return json.dumps({'result': {'snapshot': {'agents':[a]}}})
+            return json.dumps({'result': {'snapshot': {'agents': [a]}}})
+
         run.side_effect = [snap(dict(agent, terminal_id='reused', agent_session={})), snap(agent), 'abc', '']
         with self.assertRaises(ValueError):
-            inspector.perform('S', 'skills', pull(), self.job, 'uncertain', data)
+            inspector.perform('S', 'acme/docs', pull(), self.job, 'uncertain', data)
         self.assertEqual(run.call_count, 1)
-        inspector.perform('S', 'skills', pull(), self.job, 'uncertain', data)
+        inspector.perform('S', 'acme/docs', pull(), self.job, 'uncertain', data)
         self.assertEqual(run.call_args.args[1:4], ('agent', 'prompt', 'p1'))
         self.assertIn('/runs/11/job/12', run.call_args.args[-1])
 

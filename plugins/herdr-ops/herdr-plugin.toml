@@ -1,8 +1,8 @@
-id = "mbe.ops"
-name = "MBE Ops"
-version = "0.3.0"
+id = "herdr.ops"
+name = "Herdr Ops"
+version = "0.4.0"
 min_herdr_version = "0.8.0"
-description = "Workspace metadata, live status, skills pipeline, and MBE workflow actions"
+description = "Repo-agnostic workspace metadata, live status, pipeline, and workflow actions"
 platforms = ["macos", "linux"]
 
 [[startup]]
@@ -30,19 +30,19 @@ command = ["bash", "on-startup.sh"]
 
 [[actions]]
 id = "sync-metadata"
-title = "Sync MBE/Skills/Status sidebar metadata"
+title = "Sync sidebar metadata"
 contexts = ["workspace"]
-command = ["bash", "/Users/mbutler/.config/herdr/scripts/sync-workspace-meta.sh"]
+command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/sync-workspace-meta.sh\""]
 
 [[actions]]
 id = "bootstrap-worktree"
-title = "Bootstrap MBE worktree (pnpm bootstrap:worktree)"
+title = "Bootstrap worktree (from ops-config.json)"
 contexts = ["workspace"]
 command = ["bash", "action-bootstrap.sh"]
 
 [[actions]]
 id = "open-core-repos"
-title = "Open core repos (mbe, skills, status)"
+title = "Open configured repositories"
 contexts = ["workspace"]
 command = ["bash", "action-open-repos.sh"]
 
@@ -50,13 +50,13 @@ command = ["bash", "action-open-repos.sh"]
 id = "open-status-page"
 title = "Open live status page"
 contexts = ["workspace"]
-command = ["bash", "action-open-url.sh", "https://mattbutlerengineering.github.io/status/"]
+command = ["bash", "action-open-url.sh", "status_page"]
 
 [[actions]]
 id = "open-assembly-line"
-title = "Open skills assembly line"
+title = "Open pipeline assembly line"
 contexts = ["workspace"]
-command = ["bash", "action-open-url.sh", "https://mattbutlerengineering.github.io/skills/"]
+command = ["bash", "action-open-url.sh", "assembly_line"]
 
 [[actions]]
 id = "preview-github-link"
@@ -70,23 +70,23 @@ title = "Live Status"
 placement = "popup"
 width = "82%"
 height = "78%"
-command = ["bash", "/Users/mbutler/.config/herdr/scripts/popup-status.sh"]
+command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/popup-status.sh\""]
 
 [[panes]]
 id = "pipeline"
-title = "Skills Pipeline"
+title = "Pipeline"
 placement = "popup"
 width = "86%"
 height = "82%"
-command = ["bash", "/Users/mbutler/.config/herdr/scripts/popup-pipeline.sh"]
+command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/popup-pipeline.sh\""]
 
 [[panes]]
 id = "ops"
-title = "MBE Ops"
+title = "Herdr Ops"
 placement = "popup"
 width = "86%"
 height = "82%"
-command = ["bash", "/Users/mbutler/.config/herdr/scripts/popup-mbe-ops.sh"]
+command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/popup-ops.sh\""]
 
 [[panes]]
 id = "precheck"
@@ -94,7 +94,7 @@ title = "CI Precheck"
 placement = "popup"
 width = "88%"
 height = "84%"
-command = ["bash", "/Users/mbutler/.config/herdr/scripts/popup-precheck.sh"]
+command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/popup-precheck.sh\""]
 
 [[panes]]
 id = "link-preview"
@@ -102,7 +102,7 @@ title = "GitHub Preview"
 placement = "popup"
 width = "84%"
 height = "80%"
-command = ["bash", "/Users/mbutler/.config/herdr/scripts/link-github-preview.sh"]
+command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/link-github-preview.sh\""]
 
 [[panes]]
 id = "viewer"
@@ -111,7 +111,7 @@ placement = "split"
 command = ["bash", "viewer.sh"]
 
 [[link_handlers]]
-id = "mbe-github-item"
-title = "Preview MBE/Skills/Status issue or PR"
-pattern = "^https://github\\.com/mattbutlerengineering/(mattbutlerengineering|skills|status)/(issues|pull)/[0-9]+([/?#].*)?$"
+id = "herdr-github-item"
+title = "Preview configured GitHub issue or PR"
+pattern = "^https://github\\.com/[^/]+/[^/]+/(issues|pull)/[0-9]+([/?#].*)?$"
 action = "preview-github-link"

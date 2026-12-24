@@ -1,0 +1,62 @@
+{
+  "window_prefix": "herdr",
+  "ops_title": "HERDR OPS",
+  "approvals_name": "herdr-approvals",
+  "approvals_title": "Herdr Approvals",
+  "plugin_id": "herdr.ops",
+  "metadata_source": "herdr-ops",
+  "worktrees_root": "~/.herdr/worktrees",
+  "repos": [
+    {
+      "owner": "acme",
+      "name": "app",
+      "alias": "app",
+      "local_path": "~/github/app",
+      "default_branch": "main",
+      "bootstrap_cmd": "pnpm install --frozen-lockfile",
+      "precheck_cmd": "pnpm test",
+      "worktree_patterns": ["*/worktrees/app-*"]
+    },
+    {
+      "owner": "acme",
+      "name": "docs",
+      "alias": "docs",
+      "local_path": "~/github/docs",
+      "default_branch": "main",
+      "bootstrap_cmd": "",
+      "precheck_cmd": "python3 -m unittest discover -s tests",
+      "worktree_patterns": []
+    }
+  ],
+  "github_viewer": {
+    "allow_all": false
+  },
+  "status_feed": {
+    "summary_url": "https://raw.githubusercontent.com/acme/status/HEAD/history/summary.json",
+    "page_url": "https://acme.github.io/status/",
+    "repo": "acme/status",
+    "title": "LIVE STATUS"
+  },
+  "pipeline": {
+    "tools_root": "~/github/pipeline-tools",
+    "assembly_url": "https://acme.github.io/pipeline-tools/",
+    "default_repo": "~/github/app"
+  },
+  "trend_cmd": null,
+  "custom_urls": {
+    "status_page": "https://acme.github.io/status/",
+    "assembly_line": "https://acme.github.io/pipeline-tools/"
+  },
+  "layouts": {
+    "builder-reviewer": {
+      "description": "Primary agent pane with companion shell and diff review split",
+      "panes": [
+        { "direction": "right", "command": "", "ratio": 0.4 }
+      ]
+    }
+  },
+  "quick_actions": [
+    { "title": "Git status", "command": "git status -sb" },
+    { "title": "Run tests", "command": "python3 -B -m unittest discover -s tests" }
+  ]
+}

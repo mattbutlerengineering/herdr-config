@@ -9,7 +9,8 @@ import sys
 import time
 
 from ops_attention import DEFAULTS, WAITING, settings, track, transitions
-from ops_data import (CONFIG, HERDR, REPOS, ROOT, TTL, badge, correlate, external_paths, github,
+import ops_config
+from ops_data import (CONFIG, HERDR, TTL, badge, correlate, external_paths, github,
                       inspect_tree, inventory, priority, read, run)
 
 session = os.getenv('HERDR_SESSION')
@@ -34,24 +35,29 @@ def request(event=''):
                              stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd=CACHE)
 
 
-def summary(data):
+def summary(data, cfg=None):
+    cfg = cfg if cfg is not None else ops_config.load_safe()[0]
     batches = data.get('repos', {})
     agents = [a for a in data.get('panes', []) if a['kind']]
     waiting = sum(a['state'] in WAITING for a in agents)
     prs = [pr for b in batches.values() for pr in b['prs']]
     failed = sum(pr['ci'] in ('ERROR', 'FAILURE') for pr in prs)
     ready = sum(i['ready'] for b in batches.values() for i in b['issues'])
-    stale = any(time.time() - batches.get(r, {}).get('at', 0) >= TTL for r in REPOS)
+    repo_keys = [r['key'] for r in cfg.get('repos', [])]
+    stale = bool(repo_keys) and any(time.time() - batches.get(r, {}).get('at', 0) >= TTL for r in repo_keys)
     prefix = f'{len(agents)} agents · {waiting} waiting'
     if time.time() - data.get('at', 0) > 30:
         prefix = 'agents offline'
+    if not repo_keys:
+        return prefix + ' · no repos configured'
     return prefix + (' · GitHub stale' if stale else
                      f' · {len(prs)} PRs · {failed} failing · {ready} ready')
 
 
-def tokens(row, tree, batch):
+def tokens(row, tree, batch, cfg=None):
     if not tree:
         return '', ''
+    cfg = cfg if cfg is not None else ops_config.load_safe()[0]
     dirty = tree.get('dirty')
     local = 'dirty ' + str(dirty) if dirty else ('clean' if dirty == 0 else '')
     stage = row['state'] or ('detached' if not tree['branch'] else 'wt')
@@ -66,8 +72,11 @@ def tokens(row, tree, batch):
         return issue + '#' + str(pr['number']) + more, badge(pr)
     if tree['issues']:
         return '#' + str(tree['issues'][0]), stage
-    if row['path'] == str(ROOT / tree['repo']):
-        if tree['repo'] == 'status':
+    repo_entry = ops_config.repo_map(cfg).get(tree['repo'], {})
+    local_root = repo_entry.get('local_path')
+    if local_root and os.path.realpath(row['path']) == os.path.realpath(local_root):
+        sf = cfg.get('status_feed')
+        if sf and sf.get('repo') == tree['repo']:
             services = read(CONFIG / 'cache/status-summary.json', [])
             if services:
                 return 'prod', f"{sum(s.get('status') == 'up' for s in services)}/{len(services)} up"
@@ -75,7 +84,9 @@ def tokens(row, tree, batch):
     return stage, local
 
 
-def report(data, previous):
+def report(data, previous, cfg=None):
+    cfg = cfg if cfg is not None else ops_config.load_safe()[0]
+    source_name = cfg.get('metadata_source', 'herdr-ops')
     chosen = {}
     for row in sorted(data['panes'], key=lambda r: (r['state'] in WAITING, bool(r['kind']),
                                                    r['focused']), reverse=True):
@@ -84,14 +95,14 @@ def report(data, previous):
         row = chosen.get(wid, {})
         tree = data['trees'].get(row.get('path'), {})
         batch = data['repos'].get(tree.get('repo'), {})
-        values = tokens(row, tree, batch)
+        values = tokens(row, tree, batch, cfg)
         activity = (row['phase'] + ' · ' + row['duration']) if row.get('phase') else ''
         title = ''.join(c if c.isprintable() else ' ' for c in row.get('task', ''))
         values += (title[:75], activity)
         last, when = previous.get(wid, (None, 0))
         if values == last and time.time() - when < 45:
             continue
-        args = [HERDR, 'workspace', 'report-metadata', wid, '--source', 'mbe-ops',
+        args = [HERDR, 'workspace', 'report-metadata', wid, '--source', source_name,
                 '--ttl-ms', '90000']
         for key, value in zip(('stage', 'meta', 'task', 'activity'), values):
             args.extend(['--token', key + '=' + value] if value else ['--clear-token', key])
@@ -148,13 +159,19 @@ def serve():
     scans = {}
     with ThreadPoolExecutor(max_workers=3) as pool, ThreadPoolExecutor(max_workers=3) as local:
         while True:
+            cfg, cfg_err = ops_config.load_safe()
+            if cfg_err:
+                errors.add('ops-config.json')
+            else:
+                errors.discard('ops-config.json')
+            repo_keys = [r['key'] for r in cfg.get('repos', [])]
             manual = consume('refresh')
             registry = consume('inventory') or manual
             if manual:
                 previous.clear()
             publish_results(batches, tasks, errors)
             if manual or time.monotonic() >= refresh:
-                for repo in REPOS:
+                for repo in repo_keys:
                     if repo not in tasks:
                         tasks[repo] = pool.submit(github, repo)
                 refresh = time.monotonic() + 90
@@ -169,7 +186,7 @@ def serve():
                 continue
             if registry or not trees:
                 try:
-                    trees = inventory()
+                    trees = inventory(cfg)
                     errors.discard('inventory')
                 except (OSError, subprocess.SubprocessError):
                     errors.add('inventory')
@@ -208,13 +225,13 @@ def serve():
             tmp = STATE.with_suffix('.tmp')
             tmp.write_text(json.dumps(data))
             tmp.replace(STATE)
-            report(data, previous)
+            report(data, previous, cfg)
             if notices:
                 body = ' · '.join(notices[:2])
                 if len(notices) > 2:
                     body += f' +{len(notices)-2} more'
                 try:
-                    run(HERDR, 'notification', 'show', 'MBE Ops', '--body', body,
+                    run(HERDR, 'notification', 'show', cfg.get('ops_title', 'Herdr Ops'), '--body', body,
                         '--sound', 'none', timeout=2)
                 except (OSError, subprocess.SubprocessError):
                     print('Notification unavailable', flush=True)

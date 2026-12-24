@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-export PATH="/opt/homebrew/bin:/usr/local/bin:/Users/mbutler/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OPS_CONFIG="$SCRIPT_DIR/ops_config.py"
 
 GOLD=$'\033[38;2;212;162;58m'
 VERDIGRIS=$'\033[38;2;92;196;180m'
@@ -12,7 +14,7 @@ BOLD=$'\033[1m'
 
 cwd="${HERDR_ACTIVE_PANE_CWD:-$PWD}"
 root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || echo "$cwd")
-remote=$(git -C "$root" remote get-url origin 2>/dev/null || echo "")
+cmd=$(python3 -B "$OPS_CONFIG" repo-field "$root" precheck_cmd 2>/dev/null || echo "")
 
 clear
 echo
@@ -23,23 +25,15 @@ echo
 rc=0
 cd "$root" || exit 1
 
-case "$remote:$root" in
-  *mattbutlerengineering/mattbutlerengineering*|*/mattbutlerengineering|*/overnight-worktrees/*)
-    echo "  ${VERDIGRIS}→ node scripts/precheck.mjs --skip-install --affected --targeted-tests${RESET}"
-    echo
-    node scripts/precheck.mjs --skip-install --affected --targeted-tests || rc=$?
-    ;;
-  *mattbutlerengineering/skills*|*/skills)
-    echo "  ${VERDIGRIS}→ python3 tools/lint.py && python3 tools/kb.py drift && python3 tools/run_tests.py${RESET}"
-    echo
-    (python3 tools/lint.py && python3 tools/kb.py drift && python3 tools/run_tests.py) || rc=$?
-    ;;
-  *)
-    echo "  ${VERDIGRIS}→ git status -sb${RESET}"
-    echo
-    git status -sb || rc=$?
-    ;;
-esac
+if [[ -n "$cmd" ]]; then
+  echo "  ${VERDIGRIS}→ ${cmd}${RESET}"
+  echo
+  bash -lc "$cmd" || rc=$?
+else
+  echo "  ${VERDIGRIS}→ git status -sb${RESET}"
+  echo
+  git status -sb || rc=$?
+fi
 
 echo
 echo "  ${MUTED}────────────────────────────────────────────────────────────────────────────${RESET}"
