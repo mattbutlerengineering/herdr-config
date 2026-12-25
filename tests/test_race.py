@@ -54,6 +54,11 @@ class World:
     def has_resources(self):
         return self.resources_ok
 
+    free = 100.0
+
+    def free_gb(self):
+        return self.free
+
     def cooling_until(self, provider, now):
         return self.quota.get(provider)
 
@@ -295,6 +300,26 @@ class LoopTests(unittest.TestCase):
         world.open_prs = lambda: (_ for _ in ()).throw(OSError('down'))
         state = tick(race.request_stop({**armed(), 'ours': ['feat/1-a']}), world)
         self.assertEqual((state['ours'], state['armed']), (['feat/1-a'], False))
+
+    def test_worker_count_follows_free_memory(self):
+        sized = {'max_workers': 4, 'gb_per_worker': 2, 'min_free_gb': 2}
+        for free, expected in ((3.0, 1), (6.5, 2), (50.0, 4)):
+            world = World(*[issue(n) for n in range(1, 7)])
+            world.free = free
+            tick(armed(), world, **sized)
+            self.assertEqual(len(world.launched), expected, free)
+
+    def test_running_workers_are_kept_and_counted_when_memory_is_tight(self):
+        sized = {'max_workers': 4, 'gb_per_worker': 2, 'min_free_gb': 2}
+        world = World(*[issue(n) for n in range(1, 7)])
+        world.free = 6.5
+        state = tick(armed(), world, **sized)
+        world.free = 3.0
+        state = tick(state, world, now=120.0, **sized)
+        self.assertEqual((len(world.launched), world.killed), (2, []))
+        world.free = 6.5
+        tick(state, world, now=180.0, **sized)
+        self.assertEqual(len(world.launched), 4)
 
     def test_two_failures_mark_agent_failed(self):
         world = World(issue(1))

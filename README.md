@@ -118,6 +118,9 @@ python3 -B scripts/ops_race_cli.py status
 python3 -B scripts/ops_race_cli.py stop     # drain; add --now to kill workers
 ```
 
+Set `gb_per_worker` to size the worker count from free memory on every step: `max_workers` becomes the ceiling and
+`min_free_gb` is kept spare. Running workers are never stopped to free memory.
+
 Alerts also go to `push_url` from `~/.config/herdr/ops-settings.json` when set, for phone notifications.
 
 Logs and state are in `~/.config/herdr/cache/race/`. A worker that hits a limit keeps its branch, and any

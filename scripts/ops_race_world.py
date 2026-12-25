@@ -27,15 +27,18 @@ USAGE_COMMANDS = {
 }
 
 
+def mac_free_gb(run_fn=run):
+    """macOS's own figure; counting free pages alone ignores what it can reclaim."""
+    percent = int(re.search(r'free percentage: (\d+)%', run_fn('memory_pressure', '-Q')).group(1))
+    return int(run_fn('sysctl', '-n', 'hw.memsize')) * percent / 100 / 1024 ** 3
+
+
 def free_memory_gb():
     meminfo = Path('/proc/meminfo')
     if meminfo.exists():
         match = re.search(r'MemAvailable:\s+(\d+)', meminfo.read_text())
         return int(match.group(1)) / 1024 ** 2 if match else 0.0
-    text = run('vm_stat')
-    page = int(re.search(r'page size of (\d+)', text).group(1))
-    pages = sum(int(n) for n in re.findall(r'Pages (?:free|inactive|speculative):\s+(\d+)', text))
-    return pages * page / 1024 ** 3
+    return mac_free_gb()
 
 
 class World:
@@ -147,6 +150,9 @@ class World:
                  '--add-label', state, '--remove-label', stale)
 
     # --- machine and quota ------------------------------------------------
+
+    def free_gb(self):
+        return free_memory_gb()
 
     def has_resources(self):
         disk = shutil.disk_usage(self.repo['local_path']).free / 1024 ** 3
