@@ -249,3 +249,11 @@ command = "$HOME/.config/herdr/scripts/popup-issue-create.sh"
 description = "Create GitHub issue"
 width = "76%"
 height = "72%"
+
+[[keys.command]]
+key = "prefix+alt+x"
+type = "popup"
+command = "$HOME/.config/herdr/scripts/popup-race.sh"
+description = "Autonomous race: status, start, stop"
+width = "70%"
+height = "70%"

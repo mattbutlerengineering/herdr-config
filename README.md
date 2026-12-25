@@ -66,6 +66,7 @@ herdr server reload-config
 | `prefix+alt+p` | Pipeline board popup (configured `pipeline`) |
 | `prefix+alt+c` | Repo CI precheck popup |
 | `prefix+alt+t` | Scratch terminal popup |
+| `prefix+alt+x` | Autonomous race: status, start, stop |
 | `prefix+alt+m` | Sync sidebar metadata (`herdr.ops.sync-metadata`) |
 | `prefix+shift+1..9` / `prefix+ctrl+p` / `prefix+ctrl+n` | Switch / cycle workspaces |
 | `prefix+alt+1..9` / `prefix+a` / `prefix+shift+a` | Focus / cycle agents |
@@ -103,6 +104,24 @@ herdr server reload-config
   - Prompt-cache TTL: `cache_ttl_seconds` (default `300`, `0` disables), `cache_warn_seconds` (default `60`).
   - Opt-in metadata-only remote push (`ntfy`/webhook): `push_url` (disabled when `""`), `push_headers`, `push_events` (e.g., `["Needs input", "CI failed"]`). Sends only the same metadata-only transition strings as local toasts.
 - Fresh worktrees automatically copy declared gitignored files from `.worktreeinclude` (and optional `worktree_copy` / `worktree_cow_seed` in `ops-config.json`) before running `bootstrap_cmd`. Existing destination files are never overwritten, and path traversal / escaping symlinks are rejected.
+
+## Autonomous race
+
+A supervisor keeps agents working through a repository's `ready` issues until an end date, waiting out usage
+limits (ADR 0006). Add a `race` section (see `ops-config.example.json`) to `~/.config/herdr/ops-config.json`, or
+to `~/.config/herdr/ops-config.race.json` as a full separate profile.
+
+```bash
+python3 -B scripts/ops_race_cli.py doctor   # check this host
+python3 -B scripts/ops_race_cli.py start    # type YES
+python3 -B scripts/ops_race_cli.py status
+python3 -B scripts/ops_race_cli.py stop     # drain; add --now to kill workers
+```
+
+Alerts also go to `push_url` from `~/.config/herdr/ops-settings.json` when set, for phone notifications.
+
+Logs and state are in `~/.config/herdr/cache/race/`. A worker that hits a limit keeps its branch, and any
+available provider continues it. On a dedicated Linux host, install `deploy/herdr-race.service`.
 
 ## Verification
 ```bash

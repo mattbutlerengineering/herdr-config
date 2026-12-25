@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 
+import ops_race_config
+
 GITHUB_ITEM_RE = re.compile(
     r'^https://github\.com/([^/]+)/([^/]+)/(issues|pull)/([0-9]+)(?:[/?#].*)?$'
 )
@@ -27,6 +29,7 @@ DEFAULTS = {
     'custom_urls': {},
     'layouts': {},
     'quick_actions': [],
+    'race': None,
 }
 
 
@@ -174,6 +177,8 @@ def validate(raw):
                 and isinstance(a.get('command'), str) and a.get('command') for a in qa):
             raise ValueError('quick_actions must be a list of {title, command} objects')
         cfg['quick_actions'] = qa
+    if raw.get('race') is not None:
+        cfg['race'] = ops_race_config.validate(raw['race'], {r['key'] for r in cfg['repos']})
     return cfg
 
 

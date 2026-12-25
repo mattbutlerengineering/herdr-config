@@ -68,6 +68,7 @@ class AppModsAndPackagingTests(unittest.TestCase):
             self.assertTrue((app_home / 'mods' / 'ops-github-link').is_symlink())
             self.assertTrue((app_home / 'mods' / 'ops-spaces-map').is_symlink())
             self.assertTrue((app_home / 'mods' / 'ops-issue-create').is_symlink())
+            self.assertTrue((app_home / 'mods' / 'ops-race').is_symlink())
             self.assertTrue((app_home / 'layouts' / 'ops-board.json').is_symlink())
             self.assertTrue((app_home / 'layouts' / 'ops-board.svg').is_symlink())
             self.assertEqual(user_agents.read_text(encoding='utf-8'), '# custom user notes\n')
