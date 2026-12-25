@@ -24,7 +24,7 @@ DEFAULTS = {
     'transition_cmd': None,
     'zone_cmd': None,
 }
-JOB_WHEN = ('always', 'low_queue', 'open_prs')
+JOB_WHEN = ('always', 'low_queue', 'open_prs', 'merge_first')
 
 
 def _string_list(value):

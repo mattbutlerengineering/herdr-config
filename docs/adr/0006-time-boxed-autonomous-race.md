@@ -20,6 +20,10 @@ usage-limit windows for weeks while nobody is present.
 8. **Every retry loop ends.** An issue is given up after two failed attempts or ten launches, a provider rests
    after three runs without a pull request, and a red default branch gets three fix attempts.
 
+## Merge before new work
+A `merge_first` job is offered each pull request once per head commit and CI result, before any new claim. It is
+never offered a fork's pull request. If its provider is unavailable, work continues rather than stopping.
+
 ## Other sessions
 Claim labels only coordinate sessions that honor them. Before claiming, the race also skips an issue that has an
 open pull request or is checked out in another local worktree. A session that starts later, or runs on another

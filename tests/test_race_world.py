@@ -112,6 +112,23 @@ class ConfigTests(unittest.TestCase):
         output = {'memory_pressure': 'System-wide memory free percentage: 40%', 'sysctl': str(16 * 1024 ** 3)}
         self.assertAlmostEqual(world_mod.mac_free_gb(lambda name, *a, **k: output[name]), 6.4)
 
+    def test_merge_candidates_leave_unsafe_or_busy_pull_requests_alone(self):
+        def pr(number, branch='feat/a', ci='SUCCESS', status='COMPLETED', updated='2026-01-01T00:00:00Z', **extra):
+            return {'number': number, 'headRefName': branch, 'headRefOid': f'oid{number}', 'isDraft': False,
+                    'isCrossRepository': False, 'labels': [], 'updatedAt': updated,
+                    'statusCheckRollup': [{'status': status, 'conclusion': ci}], **extra}
+        now = 1798000000.0
+        fresh = '2026-12-23T04:26:00Z'
+        rows = [pr(1), pr(2, isCrossRepository=True), pr(3, isDraft=True), pr(4, status='IN_PROGRESS'),
+                pr(5, labels=[{'name': 'needs-review'}]), pr(6, branch='changeset-release/main'),
+                pr(7, branch='feat/busy', updated=fresh), pr(8, branch='feat/busy', ci='FAILURE')]
+        with tempfile.TemporaryDirectory() as td:
+            world = make_world(td, ['true'])
+            git('worktree', 'add', '-b', 'feat/busy', str(Path(td) / 'other'), cwd=world.repo['local_path'])
+            world._gh = lambda *args: json.dumps(rows)
+            found = world.merge_candidates(now)
+            self.assertEqual([(c['number'], c['key']) for c in found], [(1, 'oid1:green'), (8, 'oid8:red')])
+
     def test_claim_refuses_untrusted_or_held_issues(self):
         with tempfile.TemporaryDirectory() as td:
             world = make_world(td, ['true'])

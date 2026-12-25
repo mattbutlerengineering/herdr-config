@@ -55,6 +55,10 @@ class World:
         return self.resources_ok
 
     free = 100.0
+    candidates = []
+
+    def merge_candidates(self, now):
+        return list(self.candidates)
 
     def free_gb(self):
         return self.free
@@ -320,6 +324,49 @@ class LoopTests(unittest.TestCase):
         world.free = 6.5
         tick(state, world, now=180.0, **sized)
         self.assertEqual(len(world.launched), 4)
+
+    MERGE = {'shepherd': {'provider': 'claude', 'prompt': 'merge {prs}', 'when': 'merge_first'}}
+
+    def test_open_pull_requests_are_merged_before_new_work(self):
+        world = World(issue(1))
+        world.candidates = [{'number': 9, 'branch': 'feat/x', 'key': 'a:green'}]
+        state = tick(armed(), world, jobs=self.MERGE)
+        self.assertEqual(world.launched, [('shepherd', 'claude')])
+        state = tick(state, world, now=120.0, jobs=self.MERGE)
+        self.assertEqual(len(world.launched), 1)
+        world.finished['shepherd'] = {'code': 0, 'output': ''}
+        tick(state, world, now=180.0, jobs=self.MERGE)
+        self.assertEqual(world.launched[-1][0], '1')
+
+    def test_a_pull_request_is_retried_only_after_it_changes(self):
+        world = World()
+        world.candidates = [{'number': 9, 'branch': 'feat/x', 'key': 'a:red'}]
+        state = tick(armed(), world, jobs=self.MERGE)
+        world.finished['shepherd'] = {'code': 0, 'output': ''}
+        state = tick(state, world, now=120.0, jobs=self.MERGE)
+        world.finished.clear()
+        state = tick(state, world, now=180.0, jobs=self.MERGE)
+        self.assertEqual(len(world.launched), 1)
+        world.candidates = [{'number': 9, 'branch': 'feat/x', 'key': 'b:green'}]
+        tick(state, world, now=240.0, jobs=self.MERGE)
+        self.assertEqual(len(world.launched), 2)
+
+    def test_new_work_continues_when_the_merger_is_cooling(self):
+        world = World(issue(1))
+        world.candidates = [{'number': 9, 'branch': 'feat/x', 'key': 'a:green'}]
+        world.quota = {'claude': 9999.0}
+        tick(armed(), world, jobs=self.MERGE)
+        self.assertEqual([job for job, _ in world.launched], ['1'])
+
+    def test_a_limited_merge_run_is_tried_again(self):
+        world = World()
+        world.candidates = [{'number': 9, 'branch': 'feat/x', 'key': 'a:green'}]
+        state = tick(armed(), world, jobs=self.MERGE)
+        world.finished['shepherd'] = {'code': 1, 'output': 'usage limit reached'}
+        state = tick(state, world, now=120.0, jobs=self.MERGE)
+        world.finished.clear()
+        tick(state, world, now=5000.0, jobs=self.MERGE)
+        self.assertEqual(len(world.launched), 2)
 
     def test_two_failures_mark_agent_failed(self):
         world = World(issue(1))
