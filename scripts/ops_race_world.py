@@ -1,4 +1,5 @@
 """The race's side effects: GitHub, git worktrees, worker processes and the machine."""
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,10 @@ from ops_race_queue import BLOCKING_LABELS
 
 QUOTA_TTL = 300
 OUTPUT_TAIL = 20000
+BUSY_SECONDS = 3600  # a PR another worktree holds is left alone this long after its last change
+MERGE_HOLD_LABELS = frozenset(('needs-review', 'do-not-merge', 'claude-pr-steward-watching',
+                               'claude-pr-steward-is-working'))
+MERGE_SKIP_BRANCHES = ('changeset-release/',)  # merging these publishes releases
 # Runs the repo bootstrap and then the agent, leaving the exit code on disk so a
 # restarted supervisor can still read the result.
 WRAPPER = ('if [ -n "$RACE_BOOTSTRAP" ] && ! bash -c "$RACE_BOOTSTRAP"; then echo 97 > "$RACE_EXIT"; exit; fi\n'
@@ -87,6 +92,37 @@ class World:
         states = {row['state'] for row in self._prs('--state', 'all', '--head', branch)
                   if row['headRefName'] == branch}
         return 'open' if 'OPEN' in states else 'merged' if 'MERGED' in states else None
+
+    def _other_worktree_branches(self):
+        """Branches checked out by something other than this race."""
+        own, path, found = f"{self.repo['name']}-race-", '', set()
+        for line in run('git', '-C', self.repo['local_path'], 'worktree', 'list', '--porcelain',
+                        timeout=30).splitlines():
+            if line.startswith('worktree '):
+                path = Path(line.removeprefix('worktree ')).name
+            elif line.startswith('branch refs/heads/') and not path.startswith(own):
+                found.add(line.removeprefix('branch refs/heads/'))
+        return found
+
+    def merge_candidates(self, now):
+        """Open pull requests safe to try merging: this repository's, finished CI, nobody busy on them."""
+        rows = json.loads(self._gh(
+            'pr', 'list', '-R', self.repo['key'], '--state', 'open', '--limit', '100', '--json',
+            'number,headRefName,headRefOid,isDraft,isCrossRepository,labels,statusCheckRollup,updatedAt'))
+        busy, found = self._other_worktree_branches(), []
+        for row in sorted(rows, key=lambda r: r['number']):
+            branch = row['headRefName']
+            checks = row.get('statusCheckRollup') or []
+            updated = datetime.fromisoformat(row['updatedAt'].replace('Z', '+00:00')).timestamp()
+            if (row['isCrossRepository'] or row['isDraft'] or branch.startswith(MERGE_SKIP_BRANCHES)
+                    or {label['name'] for label in row['labels']} & MERGE_HOLD_LABELS
+                    or any(c.get('status') not in (None, 'COMPLETED') or c.get('state') == 'PENDING' for c in checks)
+                    or (branch in busy and now - updated < BUSY_SECONDS)):
+                continue
+            red = any(c.get('conclusion') == 'FAILURE' or c.get('state') in ('FAILURE', 'ERROR') for c in checks)
+            found.append({'number': row['number'], 'branch': branch,
+                          'key': f"{row['headRefOid']}:{'red' if red else 'green'}"})
+        return found
 
     def main_is_red(self):
         """Judge each gate workflow by its latest finished push run on the default branch."""

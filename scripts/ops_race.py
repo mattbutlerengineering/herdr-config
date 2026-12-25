@@ -18,6 +18,7 @@ LAUNCH_BACKOFF = 600
 MAX_LAUNCHES = 10       # per issue, whatever the reason for each retry
 MAX_STRIKES = 3         # runs without a pull request before a provider rests
 MAX_FIX_RUNS = 3        # per stretch of red main
+MERGE_BATCH = 5         # pull requests handed to one merge run
 HOST_EXIT_CODES = (97, 126, 127)  # bootstrap failed, not executable, not found
 LAUNCH_ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 RETRY_KEYS = ('number', 'issue', 'worktree', 'branch')
@@ -26,7 +27,7 @@ RETRY_KEYS = ('number', 'issue', 'worktree', 'branch')
 def empty_state():
     return {'armed': False, 'ends_at': 0.0, 'stopping': '', 'workers': {}, 'retries': {},
             'cooldowns': {}, 'ours': [], 'last_run': {}, 'strikes': {}, 'launches': {},
-            'launch_failures': {}, 'backoff': {}, 'fix_runs': 0, 'stall': '', 'steady_since': 0.0, 'merged': []}
+            'launch_failures': {}, 'backoff': {}, 'fix_runs': 0, 'stall': '', 'steady_since': 0.0, 'merged': [], 'tried': {}}
 
 
 def arm(state, now, days):
@@ -108,6 +109,8 @@ def _outcome(worker, result, world):
 def _finish(state, job, worker, result, world, cfg, now):
     pr, outcome = _outcome(worker, result, world)
     state = _drop(state, 'workers', job)
+    if worker.get('batch') and outcome in ('ok', 'failed'):  # it was really attempted
+        state = {**state, 'tried': {**state['tried'], **worker['batch']}}
     if 'number' not in worker:
         return state if outcome == 'ok' else _score(state, worker['provider'], outcome, now, world)
     state = _score(state, worker['provider'], outcome, now, world)
@@ -249,7 +252,7 @@ def _stall_reason(state, world, cfg, open_prs):
     return ''
 
 
-def _fill(state, world, cfg, issues, now, persist):
+def _fill(state, world, cfg, issues, now, persist, *, hold=False):
     """Start retries first, then claim new issues, up to the worker limit."""
     zones = _zones(world, issues)
     open_numbers = {i['number'] for i in issues}
@@ -266,7 +269,7 @@ def _fill(state, world, cfg, issues, now, persist):
             before = len(state['workers'])
             state, resumed = _resume(state, world, cfg, provider, now,
                                      busy=busy, zones=zones, available=available)
-            if not resumed and not stall:
+            if not resumed and not stall and not hold:
                 state = _claim(state, world, cfg, issues, provider, now, persist,
                                open_numbers=open_numbers, busy=busy, zones=zones)
             persist(state)
@@ -308,6 +311,26 @@ def _fix_main(state, world, cfg, now):
     if state['fix_runs'] + 1 == MAX_FIX_RUNS:
         world.notify('Race: last automatic attempt to fix main; claims stay paused until it is green')
     return {**state, 'fix_runs': state['fix_runs'] + 1}
+
+
+def _merge_first(state, world, cfg, now):
+    """Run the merge job on pull requests not yet tried. Returns (state, whether to hold new work)."""
+    name, spec = next(((n, s) for n, s in cfg.get('jobs', {}).items() if s.get('when') == 'merge_first'),
+                      (None, None))
+    if not spec:
+        return state, False
+    if name in state['workers']:
+        return state, True
+    ready = [c for c in world.merge_candidates(now) if state['tried'].get(str(c['number'])) != c['key']]
+    if not ready or state['backoff'].get(name, 0) > now or not world.has_resources():
+        return state, False
+    batch = ready[:MERGE_BATCH]
+    listed = ', '.join(f"#{c['number']} ({c['branch']})" for c in batch)
+    state = _run_job(state, world, name, {**spec, 'prompt': spec['prompt'].replace('{prs}', listed)}, now, cfg)
+    if name not in state['workers']:  # provider cooling or launch failed: keep working
+        return state, False
+    worker = {**state['workers'][name], 'batch': {str(c['number']): c['key'] for c in batch}}
+    return _with(state, 'workers', name, worker), True
 
 
 def _release_closed(state, world, now):
@@ -371,13 +394,15 @@ def tick(state, world, cfg, now, persist=lambda state: None):
     if world.main_is_red():
         return _fix_main(state, world, cfg, now)
     state, cfg = _scaled({**state, 'fix_runs': 0}, world, cfg, now)
+    state, hold = _merge_first(state, world, cfg, now)
+    persist(state)
     cfg = _sized(state, world, cfg)
     issues = world.issues()
-    state = _fill(_prune_retries(state, issues), world, cfg, issues, now, persist)
+    state = _fill(_prune_retries(state, issues), world, cfg, issues, now, persist, hold=hold)
     open_numbers = {i['number'] for i in issues}
     claimable = sum(queue.is_claimable(i, issues, open_numbers) for i in issues)
     for name, spec in cfg.get('jobs', {}).items():
-        if name != 'fix_main' and world.has_resources() and _job_due(state, name, spec, now, claimable, cfg):
+        if name != 'fix_main' and spec.get('when') != 'merge_first' and not hold and world.has_resources() and _job_due(state, name, spec, now, claimable, cfg):
             state = _run_job(state, world, name, spec, now, cfg)
             persist(state)
     return state
