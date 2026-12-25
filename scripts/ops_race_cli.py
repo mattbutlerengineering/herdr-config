@@ -166,6 +166,13 @@ def signed_in(provider, run_fn=run):
         return False
 
 
+def gh_supports_slurp(run_fn=run):
+    try:
+        return '--slurp' in run_fn('gh', 'api', '--help', timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def doctor(cfg):
     """Return (ok, label) checks for this host."""
     section = cfg['race']
@@ -175,6 +182,7 @@ def doctor(cfg):
     checks += [(signed_in(p), f'{p} signed in') for p in section['providers']]
     checks += [(bool(shutil.which(tool)), f'{tool} installed') for tool in ('git', 'gh', 'bash')]
     checks.append((Path(repo['local_path'], '.git').exists(), f"checkout at {repo['local_path']}"))
+    checks.append((gh_supports_slurp(), 'gh is new enough (api --slurp)'))
     try:
         run('gh', 'auth', 'status', timeout=20)
         checks.append((True, 'gh signed in'))

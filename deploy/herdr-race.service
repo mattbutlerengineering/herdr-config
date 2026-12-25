@@ -1,6 +1,4 @@
-# systemd user unit for the race host. Install:
-#   cp deploy/herdr-race.service ~/.config/systemd/user/
-#   systemctl --user enable --now herdr-race && loginctl enable-linger
+# systemd user unit for the race host. Install with: bash deploy/install-service.sh
 # The supervisor exits when no race is armed; the unit checks again every minute.
 [Unit]
 Description=Herdr autonomous race supervisor
