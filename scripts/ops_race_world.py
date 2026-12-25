@@ -98,6 +98,31 @@ class World:
                 return True
         return False
 
+    def _worked_elsewhere(self, number):
+        """An open pull request or another worktree shows someone already has this issue.
+
+        Sessions that ignore the claim labels still leave one of these behind.
+        """
+        branch = re.compile(rf'(^|/){number}-')
+        closes = re.compile(rf'\b(close[sd]?|fix(es|ed)?|resolve[sd]?)\s+#{number}\b', re.IGNORECASE)
+        rows = json.loads(self._gh('pr', 'list', '-R', self.repo['key'], '--state', 'open', '--limit', '500',
+                                   '--json', 'number,title,body,headRefName,isCrossRepository'))
+        if any(not row['isCrossRepository']
+               and (re.search(rf'#{number}\b', row['title']) or closes.search(row.get('body') or '')
+                    or branch.search(row['headRefName'])) for row in rows):
+            return True
+        own = f"{self.repo['name']}-race-"
+        path = ''
+        for line in run('git', '-C', self.repo['local_path'], 'worktree', 'list', '--porcelain',
+                        timeout=30).splitlines():
+            if line.startswith('worktree '):
+                path = Path(line.removeprefix('worktree ')).name
+            elif (line.startswith('branch refs/heads/') and not path.startswith(own)
+                  and branch.search(line.removeprefix('branch refs/heads/'))):
+                self.notify(f'Race: leaving #{number}, another worktree has it checked out')
+                return True
+        return False
+
     def claim(self, number):
         """Recheck the live issue immediately before taking it."""
         item = json.loads(self._gh('api', f"repos/{self.repo['key']}/issues/{number}"))
@@ -105,6 +130,8 @@ class World:
         labels = set(record['labels'])
         if (item['state'] != 'open' or 'ready' not in labels or not record['trusted']
                 or labels & BLOCKING_LABELS):
+            return False
+        if self._worked_elsewhere(number):
             return False
         self.transition(number, 'in-progress')
         return True

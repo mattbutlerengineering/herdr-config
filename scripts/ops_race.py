@@ -322,6 +322,14 @@ def _release_closed(state, world, now):
     return {**state, 'ours': [b for b in state['ours'] if b in open_prs], 'merged': merged[-500:]}
 
 
+def _release_on_exit(state, world, now):
+    """A last cleanup that must never keep a stopped race armed."""
+    try:
+        return _release_closed(state, world, now)
+    except LAUNCH_ERRORS:
+        return state
+
+
 def _scaled(state, world, cfg, now):
     """Raise the worker limit once the host has gone long enough without running short."""
     if not cfg.get('scale_to'):
@@ -346,7 +354,7 @@ def tick(state, world, cfg, now, persist=lambda state: None):
         state = request_stop(state)
         world.notify('Race: end date reached, draining')
     if state['stopping']:
-        return state if state['workers'] else {**state, 'armed': False}
+        return state if state['workers'] else {**_release_on_exit(state, world, now), 'armed': False}
     state = _release_closed(state, world, now)
     if world.main_is_red():
         return _fix_main(state, world, cfg, now)
