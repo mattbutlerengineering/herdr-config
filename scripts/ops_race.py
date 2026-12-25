@@ -341,6 +341,18 @@ def _scaled(state, world, cfg, now):
     return state, {**cfg, 'max_workers': max(cfg['max_workers'], cfg['scale_to'])}
 
 
+def _sized(state, world, cfg):
+    """Fit the worker limit to the memory free right now, never stopping running workers."""
+    per_worker = cfg.get('gb_per_worker')
+    if not per_worker:
+        return cfg
+    running = len(_issue_workers(state))
+    room = int(max(0, world.free_gb() - cfg['min_free_gb']) // per_worker)
+    if not running:
+        room = max(1, room)  # has_resources still blocks a launch below the floor
+    return {**cfg, 'max_workers': min(cfg['max_workers'], running + room)}
+
+
 def tick(state, world, cfg, now, persist=lambda state: None):
     """Advance the race by one step and return the new state."""
     if not state['armed']:
@@ -359,6 +371,7 @@ def tick(state, world, cfg, now, persist=lambda state: None):
     if world.main_is_red():
         return _fix_main(state, world, cfg, now)
     state, cfg = _scaled({**state, 'fix_runs': 0}, world, cfg, now)
+    cfg = _sized(state, world, cfg)
     issues = world.issues()
     state = _fill(_prune_retries(state, issues), world, cfg, issues, now, persist)
     open_numbers = {i['number'] for i in issues}

@@ -8,6 +8,7 @@ DEFAULTS = {
     'max_open_prs': 6,
     'scale_to': 0,
     'scale_after_hours': 24,
+    'gb_per_worker': 0,
     'attempt_seconds': 7200,
     'max_attempts': 2,
     'days': 30,
@@ -45,7 +46,7 @@ def validate(raw, repo_keys):
            f'providers must be chosen from {list(PROVIDERS)}')
     for key in ('max_workers', 'max_open_prs', 'attempt_seconds', 'max_attempts', 'days'):
         _check(type(cfg[key]) is int and cfg[key] > 0, f'{key} must be a positive integer')
-    for key in ('min_free_gb', 'min_disk_gb', 'weekly_reserve', 'scale_to', 'scale_after_hours'):
+    for key in ('min_free_gb', 'min_disk_gb', 'weekly_reserve', 'scale_to', 'scale_after_hours', 'gb_per_worker'):
         _check(type(cfg[key]) in (int, float) and cfg[key] >= 0, f'{key} must not be negative')
     for key in ('rules', 'commands', 'jobs'):
         _check(isinstance(cfg[key], dict), f'{key} must be an object')

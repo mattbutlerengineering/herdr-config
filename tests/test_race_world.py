@@ -108,6 +108,10 @@ class ConfigTests(unittest.TestCase):
             self.assertFalse(world.claim(7))
             self.assertTrue(world.claim(8))
 
+    def test_mac_memory_uses_the_system_free_percentage(self):
+        output = {'memory_pressure': 'System-wide memory free percentage: 40%', 'sysctl': str(16 * 1024 ** 3)}
+        self.assertAlmostEqual(world_mod.mac_free_gb(lambda name, *a, **k: output[name]), 6.4)
+
     def test_claim_refuses_untrusted_or_held_issues(self):
         with tempfile.TemporaryDirectory() as td:
             world = make_world(td, ['true'])
