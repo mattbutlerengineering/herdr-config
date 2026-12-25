@@ -40,3 +40,9 @@
 - **PR-1:** Tracked files must contain zero hardcoded usernames, home directory paths (`/Users/...`), private org names, or repo-specific paths.
 - **PR-2:** Python 3.9+ standard library only (no third-party pip dependencies required for core scripts or offline tests).
 - **PR-3:** Works on macOS and Linux; `config.toml` passes `herdr config check` on Herdr `0.8.x`, and `install.sh` automatically merges `config.v0.9.toml` on Herdr `>= 0.9.0`.
+
+## Autonomous race (ADR 0006)
+- One typed confirmation arms a run with an end date; `stop` drains and `stop --now` kills workers.
+- Claims only trusted `ready` issues, respecting dependencies and numbered chains.
+- Survives supervisor restarts without claiming an issue twice.
+- Pauses on usage limits, low memory or disk, the open-PR cap, and a red default branch.

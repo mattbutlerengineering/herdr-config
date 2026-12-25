@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Autonomous Race",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Autonomous Race",
+      "command": "mod.open",
+      "args": { "name": "ops-race" },
+      "words": "race autonomous agents start stop status"
+    }
+  ]
+}

@@ -161,6 +161,14 @@ height = "72%"
 command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/popup-issue-create.sh\""]
 
 [[panes]]
+id = "race"
+title = "Race"
+placement = "popup"
+width = "70%"
+height = "70%"
+command = ["bash", "-lc", "exec \"$HOME/.config/herdr/scripts/popup-race.sh\""]
+
+[[panes]]
 id = "viewer"
 title = "GitHub"
 placement = "split"

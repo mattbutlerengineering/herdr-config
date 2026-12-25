@@ -13,6 +13,10 @@ Portable, repo-agnostic [Herdr](https://herdr.dev) configuration, socket-scoped 
 - `tests/` — Offline `unittest` suite including `test_portability.py`.
 - `docs/requirements.md` and `docs/adr/` — Requirements and architecture decision records.
 
+- `scripts/ops_race*.py` — Autonomous race: loop (`ops_race.py`), selection (`_queue`), provider clients (`_providers`),
+  side effects (`_world`), config (`_config`) and CLI (`_cli`). See ADR 0006.
+- `deploy/` — systemd unit for a dedicated race host.
+
 ## Architecture Data Flow
 1. `scripts/ops_collect.py` runs one locked daemon per Herdr socket (`~/.config/herdr/cache/ops-<sha256>/`).
 2. It polls `herdr api snapshot` (~5s), active git worktrees (~20s), optional `abtop --json` (~20s), and batched paginated GitHub GraphQL (~90s/repo).
@@ -28,7 +32,7 @@ Never commit:
 ## Non-Negotiable Safety Invariants
 1. **Zero network calls on UI render path.**
 2. **Untrusted data isolation (ADR 0002):** Never interpolate raw GitHub PR comments, CI logs, or issue bodies into `herdr agent prompt` or reviewer prompts. Use link/coordinate-only prompts.
-3. **Explicit manual confirmation gates:** Reruns (`R`), agent prompts (`S`), ready-issue dispatch (`N`), and worktree cleanup (`X`) require typing `YES` plus live pre-flight rechecks (PR open/head SHA, single idle/done agent identity, checkout HEAD, clean/merged worktree).
+3. **Explicit manual confirmation gates:** Reruns (`R`), agent prompts (`S`), ready-issue dispatch (`N`), and worktree cleanup (`X`) require typing `YES` (the race takes one per run, ADR 0006) plus live pre-flight rechecks (PR open/head SHA, single idle/done agent identity, checkout HEAD, clean/merged worktree).
 4. **Zero transcript persistence (ADR 0004):** Phone approvals read visible screens only in foreground and never write terminal transcripts to cache.
 5. **Repo-agnostic portability (ADR 0005):** All repo names, orgs, URLs, bootstrap commands, precheck commands, and layout presets come from `ops-config.json` via `scripts/ops_config.py`.
 

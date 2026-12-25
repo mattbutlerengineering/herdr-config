@@ -1,0 +1,17 @@
+# systemd user unit for the race host. Install:
+#   cp deploy/herdr-race.service ~/.config/systemd/user/
+#   systemctl --user enable --now herdr-race && loginctl enable-linger
+# The supervisor exits when no race is armed; the unit checks again every minute.
+[Unit]
+Description=Herdr autonomous race supervisor
+
+[Service]
+Environment=PATH=%h/.local/bin:%h/.opencode/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -B %h/.config/herdr/scripts/ops_race_cli.py run
+Restart=always
+RestartSec=60
+# Workers outlive a supervisor restart and are picked up again.
+KillMode=process
+
+[Install]
+WantedBy=default.target
