@@ -81,6 +81,33 @@ class ConfigTests(unittest.TestCase):
             world.notify('Race: paused')
             self.assertEqual(sent, [(['Race: paused'], [])])
 
+    def _claimable_world(self, td, prs):
+        world = make_world(td, ['true'])
+        item = {'number': 7, 'title': 't', 'state': 'open', 'author_association': 'OWNER',
+                'labels': [{'name': 'ready'}]}
+        world._gh = lambda *args: json.dumps(prs if args[0] == 'pr' else item)
+        world.transition = lambda *args: None
+        return world
+
+    def test_claim_refuses_an_issue_with_an_open_pull_request(self):
+        def pr(title='x', body='', head='feat/other', fork=False):
+            return {'number': 1, 'title': title, 'body': body, 'headRefName': head,
+                    'isCrossRepository': fork, 'state': 'OPEN'}
+        with tempfile.TemporaryDirectory() as td:
+            for row, claimed in ((pr(title='wire it (#7)'), False), (pr(body='Closes #7'), False),
+                                 (pr(head='feat/7-x'), False), (pr(body='see #7'), True),
+                                 (pr(title='(#70)'), True), (pr(body='Closes #7', fork=True), True)):
+                sub = tempfile.mkdtemp(dir=td)
+                self.assertEqual(self._claimable_world(sub, [row]).claim(7), claimed, row)
+
+    def test_claim_refuses_an_issue_another_session_has_checked_out(self):
+        with tempfile.TemporaryDirectory() as td:
+            world = self._claimable_world(td, [])
+            root = world.repo['local_path']
+            git('worktree', 'add', '-b', 'feat/7-elsewhere', str(Path(td) / 'goal-7'), cwd=root)
+            self.assertFalse(world.claim(7))
+            self.assertTrue(world.claim(8))
+
     def test_claim_refuses_untrusted_or_held_issues(self):
         with tempfile.TemporaryDirectory() as td:
             world = make_world(td, ['true'])

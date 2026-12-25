@@ -20,6 +20,11 @@ usage-limit windows for weeks while nobody is present.
 8. **Every retry loop ends.** An issue is given up after two failed attempts or ten launches, a provider rests
    after three runs without a pull request, and a red default branch gets three fix attempts.
 
+## Other sessions
+Claim labels only coordinate sessions that honor them. Before claiming, the race also skips an issue that has an
+open pull request or is checked out in another local worktree. A session that starts later, or runs on another
+host, can still collide, so make the race the only claimer for long runs.
+
 ## Vendor terms (read 2026-12-24; recheck before a long run)
 - **Antigravity** terms expressly permit its CLI in headless mode and forbid its login in third-party tools.
 - **Anthropic** permits signing in to the unmodified binary with your own subscription and forbids third-party

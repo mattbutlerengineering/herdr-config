@@ -285,6 +285,17 @@ class LoopTests(unittest.TestCase):
         tick(state, world, now=170000.0, attempt_seconds=10 ** 6, **over)
         self.assertEqual(len(world.launched), 3)
 
+    def test_drain_releases_closed_branches_before_disarming(self):
+        world = World()
+        state = tick(race.request_stop({**armed(), 'ours': ['feat/1-a']}), world)
+        self.assertEqual((world.released, state['ours'], state['armed']), (['feat/1-a'], [], False))
+
+    def test_drain_disarms_even_when_github_is_down(self):
+        world = World()
+        world.open_prs = lambda: (_ for _ in ()).throw(OSError('down'))
+        state = tick(race.request_stop({**armed(), 'ours': ['feat/1-a']}), world)
+        self.assertEqual((state['ours'], state['armed']), (['feat/1-a'], False))
+
     def test_two_failures_mark_agent_failed(self):
         world = World(issue(1))
         state = tick(armed(), world, max_workers=1)
